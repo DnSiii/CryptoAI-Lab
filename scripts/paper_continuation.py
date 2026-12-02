@@ -125,6 +125,11 @@ def merge_ledger(old, segment, execution_state):
         for key, value in list(row.items()):
             if key.endswith('_brl') and isinstance(value, (int, float)):
                 row[key] = round(value * factor, 2)
+        # Scale the original notional, then derive the display once (no double rounding).
+        if row.get('order_value_brl_unrounded') is not None:
+            raw = row['order_value_brl_unrounded'] * factor
+            row['order_value_brl_unrounded'] = raw
+            row['order_value_brl'] = round(raw, 2)
         if 'adjustments' in row:
             row['adjustments'] = [scaled(r) for r in row['adjustments']]
         if 'capital_brl' in row:
