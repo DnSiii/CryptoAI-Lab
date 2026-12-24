@@ -45,19 +45,20 @@ def strict_new_notionals(old: dict, new: dict) -> None:
         if d["timestamp"] <= old["latest_data_timestamp"]:
             raise ValueError("appended decision timestamp crosses published cutoff")
         for a in d["adjustments"]:
+            identity = f"{d['timestamp']} {a['symbol']}"
             displayed = a["order_value_brl"]
             precise = a.get("order_value_brl_unrounded")
             delta = float(a["new_weight"]) - float(a["previous_weight"])
             if not math.isfinite(delta) or delta == 0:
-                raise ValueError("invalid appended weight change")
+                raise ValueError(f"invalid appended weight change: {identity}")
             if a.get("order_side") != ("buy" if delta > 0 else "sell"):
-                raise ValueError("invalid appended order side")
+                raise ValueError(f"invalid appended order side: {identity}")
             if precise is None or not math.isfinite(precise) or precise <= 0:
-                raise ValueError("appended raw amount missing or invalid")
+                raise ValueError(f"appended raw amount missing or invalid: {identity}")
             if not math.isfinite(displayed) or displayed < 0 or round(precise, 2) != displayed:
-                raise ValueError("appended raw/display mismatch")
+                raise ValueError(f"appended raw/display mismatch: {identity}")
             if displayed == 0 and not precise < 0.005:
-                raise ValueError("invalid appended sub-cent order")
+                raise ValueError(f"invalid appended sub-cent order: {identity}")
 
 
 def build_view(old_raw: bytes, new_raw: bytes, evidence: dict, unresolved: dict | None = None) -> tuple[dict, dict]:
