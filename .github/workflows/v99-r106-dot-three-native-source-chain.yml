@@ -1,0 +1,48 @@
+name: V99 R106 DOT full three independent native source chain audit
+on:
+  push:
+    branches: [research/v99-r106-dot-forward-source-gate-20261224]
+    paths: ['.github/workflows/v99-r106-dot-three-native-source-chain.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  chain-data-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Bind and independently retrieve three distinct original bundle artifacts
+        run: |
+          python - <<'PY'
+          import json,os,urllib.request,subprocess
+          base='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']
+          def get(p):
+              req=urllib.request.Request(base+p,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(req,timeout=20) as r:return json.load(r)
+          rows=((51626696100,17784492033,'sha256:7caa3eb44b36b52465ad1b8654c145c0cd77bbf6f3c57160e03df7e10d903e8c'),(51630251103,17785712328,'sha256:1ad698892c3babe8db1509c2bb2e9a497398afadea7e2a52e5d00b55240ee27d'),(51639675998,17788359888,'sha256:3fd89d9f0c43fe120c0f0dbf29c4dc2df875d793965b1849cbb4a54c6db0bf22'))
+          for run,art,digest in rows:
+              r=get('/actions/runs/'+str(run));a=get('/actions/artifacts/'+str(art))
+              assert r['id']==run and r['conclusion']=='success' and r['head_branch']=='research/v99-r106-dot-forward-source-gate-20261224'
+              assert a['workflow_run']['id']==run and a['expired'] is False and a['digest']==digest
+              assert a['name']==f'v99-r106-dot-native-bundle-{run}-attempt-1'
+              subprocess.run(['gh','run','download',str(run),'--repo',os.environ['GITHUB_REPOSITORY'],'--name',a['name'],'--dir','research_evidence/chain/'+str(run)],check=True)
+          print('THREE_DISTINCT_ORIGINAL_ARTIFACT_METADATA_BINDINGS_VERIFIED')
+          PY
+      - name: Reproduce pair comparisons and independent direct three-way overlap
+        run: python -m research.verification.independent_v99_r106_dot_three_native_bundles research_evidence/chain research_evidence/chain_audit
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v99-r106-dot-three-native-chain-audit-${{ github.run_id }}
+          retention-days: 90
+          path: research_evidence/chain_audit
+          if-no-files-found: warn
