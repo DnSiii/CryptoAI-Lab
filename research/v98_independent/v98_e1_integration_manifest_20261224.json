@@ -28,7 +28,8 @@
     "research.v98_independent.test_v98_e1_exact_mark_offline_reconciliation_20261224",
     "research.v98_independent.test_v98_e1_train_mark_trade_geometry_source_only_20261224",
     "research.v98_independent.test_v98_dot_epoch_e1_custody_gate_20261224",
-    "research.v98_independent.test_v98_e1_self_financing_fee_20261224"
+    "research.v98_independent.test_v98_e1_self_financing_fee_20261224",
+    "research.v98_independent.test_v98_e1_phase243_complete_fixture_20261224"
   ],
   "added_paths": {
     "research/v98_independent/v98_e1_physical_ledger_decimal_oracle_20261224.py": {
@@ -150,10 +151,13 @@
       "derivation": "test import redirected to pure fee helper"
     },
     "research/v98_independent/V98_E1_ENGINEERING_INTEGRATION_REVIEW_20261224.md": {
-      "sha": "3aa3dadc14158ddbd0f2ac03f05fb8c0832e2b20"
+      "sha": "a51142f76cfdc2d7470e373ace4e16d0c5f46f11"
     },
     ".github/workflows/v98-independent-dot-integration-review-20261224.yml": {
-      "sha": "b15b6189c71e622f734add995203dfd4b9a3b9ec"
+      "sha": "93191bc11e2937212c4d8ed8c1fb5845c495a2c0"
+    },
+    "research/v98_independent/test_v98_e1_phase243_complete_fixture_20261224.py": {
+      "sha": "9b7d70616edf950a4d653c9f9bea9503036aa511"
     }
   },
   "artifact_receipts": [
@@ -307,5 +311,13 @@
     "RD3": "TERMINAL_REJECTION",
     "RD4": "TERMINAL_REJECTION",
     "RD5": "NO_HYPOTHESIS_PREREGISTERED"
+  },
+  "known_official_baseline_failure": {
+    "test": "test_complete_authenticated_clean4_and_native_funding",
+    "error": "PHASE243_FUNDING_EDGE_COVERAGE_BTCUSDT",
+    "reason": "one native event per asset in old fixture; official strict calendar requires 3381",
+    "preexisting_verified_run": 51640471227,
+    "unchanged_original_fixture": true,
+    "expected_base_patch_parity": true
   }
 }

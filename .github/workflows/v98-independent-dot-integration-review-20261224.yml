@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           sparse-checkout: research/v98_independent
           persist-credentials: false
       - name: Prove additive allowlist and identical pre-existing blob identities
@@ -30,7 +30,8 @@ jobs:
           name='research/v98_independent/v98_e1_integration_manifest_20261224.json'
           m=json.loads(Path(name).read_bytes());base=m['official_base'];repo=os.environ['GH_REPO']
           def git(*args):return subprocess.check_output(['git',*args])
-          assert git('rev-parse','HEAD^').decode().strip()==base
+          assert int(git('rev-list','--count',base+'..HEAD').decode().strip())==2
+          assert not git('rev-list','--merges',base+'..HEAD').strip()
           assert git('merge-base',base,'HEAD').decode().strip()==base
           def tree(ref):
               d={}
@@ -106,14 +107,115 @@ jobs:
           m=json.load(open('candidate/research/v98_independent/v98_e1_integration_manifest_20261224.json'));print(' '.join(m['official_regression_modules']))
           PY
           )
+          set +e
           (cd official-base && python -m unittest -v $tests) 2>&1 | tee /tmp/v98-base-tests.log
+          base_rc=${PIPESTATUS[0]}
           (cd candidate && python -m unittest -v $tests) 2>&1 | tee /tmp/v98-patch-tests.log
-          python - <<'PY'
-          import re
+          patch_rc=${PIPESTATUS[0]}
+          set -e
+          python - "$base_rc" "$patch_rc" <<'PY'
+          import re,sys
           from pathlib import Path
-          a,b=[re.search(r'Ran (\d+) tests?',Path(p).read_text()).group(1) for p in ('/tmp/v98-base-tests.log','/tmp/v98-patch-tests.log')]
-          assert a==b and int(a)>0
-          print('BASE_AND_PATCH_SYNTHETIC_REGRESSION_COUNTS_IDENTICAL',a)
+          logs=[Path(p).read_text() for p in ('/tmp/v98-base-tests.log','/tmp/v98-patch-tests.log')]
+          counts=[int(re.search(r'Ran (\d+) tests?',s).group(1)) for s in logs]
+          assert counts==[45,45] and sys.argv[1:]==['1','1']
+          for s in logs:
+              errors=re.findall(r'^ERROR: (.*)
+      - name: New engineering synthetic suites and audited digest identity
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          tests=$(python - <<'PY'
+          import json
+          m=json.load(open('research/v98_independent/v98_e1_integration_manifest_20261224.json'));print(' '.join(m['new_test_modules']))
+          PY
+          )
+          python -m unittest -v $tests 2>&1 | tee /tmp/v98-integration-new.log
+          sed -n 's/^.*V98_INTEGRATED_SYNTHETIC_RECEIPTS //p' /tmp/v98-integration-new.log >/tmp/v98-integration-digests.json
+          python - <<'PY'
+          import json
+          m=json.load(open('research/v98_independent/v98_e1_integration_manifest_20261224.json'));r=json.load(open('/tmp/v98-integration-digests.json'))
+          assert r==m['integrated_synthetic_audited_receipts']
+          print('INTEGRATED_DIGESTS_MATCH_AUDIT_CHECKPOINT',len(r),'NO_HISTORICAL_EXECUTION')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-integration-regression-${{ matrix.os }}
+          path: |
+            /tmp/v98-base-tests.log
+            /tmp/v98-patch-tests.log
+            /tmp/v98-integration-new.log
+            /tmp/v98-integration-digests.json
+          retention-days: 90
+  source-only:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-integration-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: research/v98_independent
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify unchanged evidence metadata and only download two TRAIN source artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os,subprocess,zipfile,io
+          from pathlib import Path
+          repo=os.environ['GH_REPO'];root=Path('/tmp/v98_independent/integration-source');root.mkdir(parents=True)
+          m=json.load(open('research/v98_independent/v98_e1_integration_manifest_20261224.json'))
+          def api(p):return subprocess.check_output(['gh','api',f'repos/{repo}/{p}'])
+          for pin in m['artifact_receipts']:
+              rid=pin['workflow_run'];aid=pin['id'];run=json.loads(api(f'actions/runs/{rid}'));assert run['conclusion']=='success' and run['head_sha']==pin['head']
+              meta=json.loads(api(f'actions/artifacts/{aid}'));assert meta['workflow_run']['id']==rid and meta['expired'] is False and meta['digest']==pin['digest']
+              if aid not in (17784384588,17788215875):continue # provenance only; never read rejected ledgers
+              raw=api(f'actions/artifacts/{aid}/zip');assert 'sha256:'+hashlib.sha256(raw).hexdigest()==pin['digest']
+              dest=root/('trade' if aid==17784384588 else 'mark');dest.mkdir()
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  assert all((dest/x.filename).resolve().is_relative_to(dest.resolve()) for x in z.infolist());z.extractall(dest)
+          p=list((root/'trade').rglob('source_manifest.json'));f=list((root/'trade').rglob('funding_manifest.json'));m=list((root/'mark').rglob('source-receipt.json'));assert len(p)==len(f)==len(m)==1
+          (root/'paths.env').write_text(f'PRICES={p[0].parent}\nMANIFEST={p[0]}\nFUNDING={f[0].parent}\nMARK={m[0].parent}\n')
+          PY
+          cat /tmp/v98_independent/integration-source/paths.env >> "$GITHUB_ENV"
+      - name: Actual archived TRAIN source-only regressions and exact origin still closed
+        run: |
+          set -euo pipefail
+          root=/tmp/v98_independent/integration-source
+          python -m research.v98_independent.v98_e1_mark_envelope_restore_oracle_20261224 --root "$MARK" --funding "$FUNDING"
+          python -m research.v98_independent.v98_e1_train_mark_trade_geometry_source_only_20261224 --prices "$PRICES" --manifest "$MANIFEST" --funding "$FUNDING" --mark "$MARK" --out "$root/primary.json"
+          python -m research.v98_independent.v98_e1_train_mark_trade_geometry_oracle_20261224 --prices "$PRICES" --manifest "$MANIFEST" --funding "$FUNDING" --mark "$MARK" --receipt "$root/primary.json" --out "$root/independent.json"
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          from research.v98_independent.v98_e1_exact_mark_offline_reconciliation_20261224 import expected_events,reconcile
+          root=Path('/tmp/v98_independent/integration-source');x=expected_events(Path(os.environ['MARK'])/'funding-mark-envelope.csv');assert len(x)==13524
+          try:reconcile(root,[],x)
+          except ValueError as e:assert str(e)=='EXACT_MISSING_EVENTS'
+          else:raise ValueError('ORIGIN_FAIL_OPEN')
+          d=json.loads((root/'primary.json').read_bytes())
+          assert d['origin_gate']['source_gate_pass'] is False and d['origin_gate']['exact_exchange_mark_events_attested']==0
+          assert d['cashflows_computed'] is False and d['orders_simulated'] is False and d['pnl_computed'] is False
+          print('ACTUAL_TRAIN_SOURCE_RECONCILED_EXACT_MARK_ORIGIN_STILL_BLOCKED',len(x))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-integration-source-proof
+          path: |
+            /tmp/v98_independent/integration-source/primary.json
+            /tmp/v98_independent/integration-source/independent.json
+          retention-days: 90
+,s,re.M)
+              assert len(errors)==1 and errors[0].startswith('test_complete_authenticated_clean4_and_native_funding (')
+              assert 'ValueError: PHASE243_FUNDING_EDGE_COVERAGE_BTCUSDT' in s and 'FAILED (errors=1)' in s
+              assert not re.search(r'^FAIL: ',s,re.M)
+          print('BASE_AND_PATCH_IDENTICAL_KNOWN_STALE_FIXTURE_ERROR',counts,'OTHER_44_TESTS_PASS_BOTH')
           PY
       - name: New engineering synthetic suites and audited digest identity
         working-directory: candidate
