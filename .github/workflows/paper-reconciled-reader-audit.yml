@@ -1,0 +1,85 @@
+name: Independent reconciled sidecar consumer audit (not publication)
+
+on:
+  push:
+    branches: [fix/paper-reconciled-candidate-dot-20261224]
+    paths: [".github/workflows/paper-reconciled-reader-audit.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  reader:
+    name: Read-only reproduce four views from exact canonical and sidecar artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Read exact audited input and review-sidecar artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17783533027/zip" > "$RUNNER_TEMP/reader-canonical.zip"
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17785121677/zip" > "$RUNNER_TEMP/reader-sidecars.zip"
+          python - <<'PY'
+          import os,stat,zipfile
+          from pathlib import Path,PurePosixPath
+          root=Path(os.environ["RUNNER_TEMP"])
+          for label in ("canonical","sidecars"):
+              with zipfile.ZipFile(root/f"reader-{label}.zip") as z:
+                  infos=z.infolist()
+                  assert sum(i.file_size for i in infos)<100*1024*1024
+                  for i in infos:
+                      p=PurePosixPath(i.filename)
+                      assert not (p.is_absolute() or ".." in p.parts or stat.S_ISLNK(i.external_attr>>16))
+                  z.extractall(root/f"reader-{label}")
+          PY
+      - name: Run independent reader and prove every reconstructed digest and all canonical artifacts unchanged
+        shell: bash
+        run: |
+          PYTHONPATH=scripts python - <<'PY'
+          import copy,hashlib,json,os,subprocess,sys
+          from pathlib import Path
+          from render_reconciled_read_view import render, normalized_sha
+          root=Path(os.environ["RUNNER_TEMP"])
+          canonical=root/"reader-canonical"/"reports"
+          sidecar_dir=next((root/"reader-sidecars").rglob("manifest.json")).parent
+          m=json.loads((sidecar_dir/"manifest.json").read_text())
+          assert m["status"]=="CANDIDATE_SIDECARS_ONLY_NOT_PUBLISHED"
+          assert m["patch_rows"]==2006 and m["unresolved_historical_raw_count"]==0
+          hashes={name:hashlib.sha256((canonical/f"paper_{name}_ledger.json").read_bytes()).hexdigest() for name in m["canonical_candidate_ledger_sha256"]}
+          assert hashes==m["canonical_candidate_ledger_sha256"]
+          for v in ("v13","v14","v15","v16"):
+              raw_path=canonical/f"paper_{v}_ledger.json"
+              side_path=sidecar_dir/f"{v}_historical_notional_correction_sidecar.json"
+              side=json.loads(side_path.read_bytes())
+              assert hashlib.sha256(side_path.read_bytes()).hexdigest()==m["sidecar_sha256"][side_path.name]
+              proc=subprocess.run([sys.executable,"scripts/render_reconciled_read_view.py",str(raw_path),str(side_path)],
+                                  check=True,capture_output=True,text=True)
+              view=json.loads(proc.stdout)
+              assert normalized_sha(view)==side["projected_candidate_sha256"]
+              print(v,"independent reconstructed view SHA256",normalized_sha(view))
+              # Adversarial proof: wrong canonical bytes, old field alteration, output
+              # digest mismatch and any duplicate patch must fail, not silently render.
+              for label,blob,sc in (("canonical changed",raw_path.read_bytes()+b" ",copy.deepcopy(side)),
+                                    ("old value changed",raw_path.read_bytes(),copy.deepcopy(side)),
+                                    ("output digest changed",raw_path.read_bytes(),copy.deepcopy(side)),
+                                    ("duplicate patch index",raw_path.read_bytes(),copy.deepcopy(side))):
+                  if label=="old value changed":sc["proposed_adjustment_sidecar"][0]["old"]["order_value_brl"]+=1
+                  if label=="output digest changed":sc["projected_candidate_sha256"]="0"*64
+                  if label=="duplicate patch index":
+                      sc["proposed_adjustment_sidecar"].append(copy.deepcopy(sc["proposed_adjustment_sidecar"][0]));sc["patch_rows"]+=1
+                  try: render(blob,sc)
+                  except (ValueError,KeyError,IndexError): print("PASS rejection",v,label)
+                  else: raise AssertionError(label)
+          assert {name:hashlib.sha256((canonical/f"paper_{name}_ledger.json").read_bytes()).hexdigest() for name in hashes}==hashes
+          print("Four view digests reproduced; sixteen adversarial rejections; eight canonical artifact ledgers unchanged.")
+          PY
