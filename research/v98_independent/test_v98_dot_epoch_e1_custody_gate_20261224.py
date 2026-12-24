@@ -162,4 +162,20 @@ class CustodyTests(unittest.TestCase):
             g.production_check(PROTO+b" ",e["candidate_id"],a["start_utc"],a["end_utc"])
         with self.assertRaisesRegex(ValueError,"DUPLICATE_JSON_KEY"):g.strict_load(b'{"a":1,"a":2}')
 
+    def test_exact_c27_carries_still_fail_contaminated_window(self):
+        m={"status":"FIVE_TRAINING_CARRIES_RECONCILED_NOT_VALIDATION","absolute_index":27048,
+           "opening_boundary_utc":g.C27_BOUNDARY,"holdout_accessed":False,"promotion_eligible":False,
+           "audit_receipt_sha256":g.C27_AUDIT_RECEIPT_SHA256,
+           "price_manifest_sha256":P["clean_training"]["price_manifest_sha256"],
+           "funding_manifest_sha256":P["clean_training"]["funding_manifest_sha256"],
+           "scenarios":{k:{"sha256":v,"path":k+"_checkpoint.json"} for k,v in g.C27_EXPECTED_CARRIES.items()}}
+        x=g.production_check(PROTO,"C27","2026-01-01T00:00:00Z","2026-02-01T00:00:00Z",
+                             carry_manifest=m,carry_artifact_digest=g.C27_CARRY_ARTIFACT_SHA256)
+        self.assertEqual(x["training_carry_binding"]["artifact_id"],17784823446)
+        self.assertEqual(x["status"],"BLOCKED_NOT_VALIDATED")
+        self.assertFalse(x["economic_replay_allowed"])
+        m["scenarios"]["8x"]["sha256"]=m["scenarios"]["12x"]["sha256"]
+        with self.assertRaisesRegex(ValueError,"C27_SWAPPED_OR_WRONG_CARRY"):
+            g.verify_c27_carry_manifest_metadata(m,g.C27_CARRY_ARTIFACT_SHA256,P)
+
 if __name__=="__main__": unittest.main()
