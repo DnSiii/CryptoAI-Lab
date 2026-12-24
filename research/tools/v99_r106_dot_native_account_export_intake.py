@@ -1,6 +1,6 @@
 """Offline OKX existing-account export structural intake. No networking or orders."""
 from __future__ import annotations
-import argparse, hashlib, json, re, sys
+import argparse, hashlib, json, os, re, sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation
@@ -200,7 +200,7 @@ def validate(root,now=None):
         need(digest(raw)==r["raw_sha256"],"ORIGINAL_RAW_SHA256_MISMATCH")
         raw_hashes.append(r["raw_sha256"])
         payload=load(raw);no_secrets(payload)
-        need(isinstance(payload,dict) and payload.get("code")=="0" and isinstance(payload.get("data"),list),"NOT_SUCCESSFUL_ORIGINAL_RESPONSE")
+        need(isinstance(payload,dict) and set(payload)=={"code","msg","data"} and payload.get("code")=="0" and payload.get("msg")=="" and isinstance(payload.get("data"),list),"NOT_SUCCESSFUL_ORIGINAL_RESPONSE")
         rows=payload["data"];need(all(isinstance(row,dict) for row in rows),"NATIVE_RESPONSE_ROW_SCHEMA")
         received_ms=int(received.timestamp()*1000)
         kind=r["kind"]
@@ -222,7 +222,7 @@ def validate(root,now=None):
             ids.append(bid)
         if ids:need(all(int(a)>int(b) for a,b in zip(ids,ids[1:])),"NATIVE_PAGE_CURSOR_ORDER")
         group=(kind,inst,subtype,r["endpoint"],limit)
-        groups[group].append((r["page_index"],r["params"].get("after"),ids,received))
+        groups[group].append((r["page_index"],r["params"].get("after"),ids,received,requested))
         count[kind+"_receipts"]+=1
     need(not (fill_bills&fund_bills),"FILL_AND_FUNDING_BILL_ID_COLLISION")
     page_summaries=[];group_keys=set()
@@ -230,13 +230,13 @@ def validate(root,now=None):
         key=(kind,inst,subtype);need(key not in group_keys,"OVERLAPPING_PAGE_GROUPS")
         group_keys.add(key)
         pages.sort(key=lambda x:x[0]);prev=None
-        for idx,(ordinal,cursor,ids,received) in enumerate(pages):
+        for idx,(ordinal,cursor,ids,received,requested) in enumerate(pages):
             need(ordinal==idx,"NONCONTIGUOUS_PAGE_ORDINAL")
             if idx==0:need(cursor is None,"FIRST_PAGE_CURSOR_FORBIDDEN")
             else:
-                need(prev is not None and len(prev[2])==limit and cursor==prev[2][-1] and received>=prev[3],"BROKEN_OR_REDUNDANT_CURSOR_CHAIN")
+                need(prev is not None and len(prev[2])==limit and cursor==prev[2][-1] and requested>=prev[3] and received>=requested,"BROKEN_OR_REDUNDANT_CURSOR_CHAIN")
                 if ids:need(int(ids[0])<int(cursor),"NONADVANCING_PAGE_CURSOR")
-            prev=(ordinal,cursor,ids,received)
+            prev=(ordinal,cursor,ids,received,requested)
         terminal=len(pages[-1][2])<limit
         page_summaries.append(dict(kind=kind,instrument=inst,subtype=subtype,
                                    page_count=len(pages),observed_row_count=sum(len(p[2]) for p in pages),
@@ -247,6 +247,7 @@ def validate(root,now=None):
     result=dict(schema="V99_R106_OKX_ACCOUNT_EXPORT_REDACTED_INTAKE_REPORT_V1",
                 status="STRUCTURAL_INTAKE_VALID_EXTERNAL_AUTHENTICATION_STILL_REQUIRED",
                 source_scope=m["source_scope"],environment=m["environment"],
+                declared_window_start_utc=m["window_start_utc"],declared_window_end_exclusive_utc=m["window_end_exclusive_utc"],declared_as_of_utc=m["as_of_utc"],
                 custody_assertion_present=True,custody_assertion_independently_verified=False,
                 original_response_hashes_verified=True,original_receipt_count=len(raw_hashes),
                 raw_hashes=sorted(raw_hashes),manifest_sha256=manifest_hash,
@@ -280,7 +281,8 @@ def main():
         need(not out.exists() and not out.is_symlink() and out.parent.is_dir(),"OUTPUT_ALREADY_EXISTS_OR_UNSAFE")
         need(not out.parent.is_symlink() and a.private_root.resolve() not in out.resolve().parents,"OUTPUT_MUST_BE_SEPARATE_FROM_PRIVATE_INPUT")
         result=validate(a.private_root)
-        with out.open("x",encoding="utf-8") as f:f.write(json.dumps(result,sort_keys=True,indent=2)+"\n")
+        fd=os.open(out,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,"w",encoding="utf-8") as f:f.write(json.dumps(result,sort_keys=True,indent=2)+"\n")
         print("STRUCTURAL_INTAKE_VALID_REDACTED_REPORT_CREATED_NO_FINANCIAL_AUTHORITY")
     except Veto as e:
         print("OFFLINE_INTAKE_VETO:"+str(e),file=sys.stderr);raise SystemExit(2)
