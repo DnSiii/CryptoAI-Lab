@@ -1,0 +1,88 @@
+name: V16 historical missing-raw forensic replay (not publication)
+
+on:
+  push:
+    branches: [fix/paper-recovery-projection-dot-20261224]
+    paths: [".github/workflows/v16-historical-zero-forensics.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  reconstruct-data:
+    name: Reconstruct public source and probe archived frozen code
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out isolated audit code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Setup Python current source synchronization
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Restore existing public canonical market cache (read only)
+        id: market-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: data/canonical
+          key: ${{ runner.os }}-paper-v15-market-v1-2026-12-24
+          restore-keys: |
+            ${{ runner.os }}-paper-v15-market-v1-
+            ${{ runner.os }}-paper-v13-market-
+      - name: Install and sync public historical archive inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -e .
+          python scripts/sync_paper_data_v13.py
+      - name: Check out Sep gap's exact historical source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 857a1cdbfa4db06e2fef22d00392eb5cec78c194
+          path: historical-sept
+          sparse-checkout: |
+            config
+            scripts
+            src
+          persist-credentials: false
+      - name: Check out Oct gap's exact historical source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 9771f35e9baa53d212b77458876ee3aa5f7071cc
+          path: historical-oct
+          sparse-checkout: |
+            config
+            scripts
+            src
+          persist-credentials: false
+      - name: Setup original Sep runtime versions
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12.14"
+      - name: Replay Sep gap (exact archived decisions and equity required)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/v16-sept"
+          "$RUNNER_TEMP/v16-sept/bin/python" -m pip install numpy==2.5.3 pandas==2.3.3 python-dateutil==2.9.0.post0 pytz==2026.4 tzdata==2026.4
+          "$RUNNER_TEMP/v16-sept/bin/python" scripts/probe_v16_historical_zero_notional.py sept \
+              --historical-code historical-sept --reconstructed-canonical data/canonical
+      - name: Setup original Oct runtime versions
+        if: always()
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12.15"
+      - name: Replay Oct gap (exact archived decisions and equity required)
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/v16-oct"
+          "$RUNNER_TEMP/v16-oct/bin/python" -m pip install numpy==2.5.4 pandas==2.3.3 python-dateutil==2.9.0.post0 pytz==2026.5 tzdata==2026.5
+          "$RUNNER_TEMP/v16-oct/bin/python" scripts/probe_v16_historical_zero_notional.py oct \
+              --historical-code historical-oct --reconstructed-canonical data/canonical
+      - name: Confirm no official paper-source changes
+        if: always()
+        run: git diff --exit-code -- config src reports state
