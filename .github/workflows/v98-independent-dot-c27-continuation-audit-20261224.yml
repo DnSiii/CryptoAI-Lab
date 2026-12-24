@@ -1,0 +1,100 @@
+name: V98 Independent Dot C27 Five-Scale Continuation Audit
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths:
+      - '.github/workflows/v98-independent-dot-c27-continuation-audit-20261224.yml'
+      - 'research/v98_independent/v98_c27_independent_continuation_audit_20261224.py'
+      - 'research/v98_independent/test_v98_c27_independent_continuation_audit_20261224.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit-only:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            research/v98_independent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prove frozen C27 strategy source identity
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:research/v98_independent/v98_c27_authenticated_runner.py)" = e7228dc8dfa7d0819ca8085e7b067c60074b7382
+          test "$(git rev-parse HEAD:research/v98_independent/v98_composed_c26.py)" = 5a62fc795d7a12f906726136c3bcba8fe669771f
+          test "$(git rev-parse HEAD:research/v98_independent/v98_c27_two_clock_governor.py)" = 632b50dae1d37285497823e49c7a518939920417
+      - name: Synthetic adversarial accounting tests, no future data
+        run: python -m unittest -v research.v98_independent.test_v98_c27_independent_continuation_audit_20261224
+      - name: Retrieve pinned V98-only authenticated Clean-4 sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/v98_independent/b0/sources
+          python - <<'PY'
+          import json, os, subprocess, zipfile
+          from pathlib import Path
+          repo=os.environ['GH_REPO']
+          for label,artifact_id in {'prices':13444665313,'funding':13464271018}.items():
+              a=json.loads(subprocess.check_output(['gh','api',f'repos/{repo}/actions/artifacts/{artifact_id}'],text=True))
+              name=a.get('name','').lower()
+              if a.get('expired') or a.get('workflow_run',{}).get('head_branch')!='research/v98-independent-zero':
+                  raise SystemExit(f'PINNED_SOURCE_UNAVAILABLE {label} {artifact_id}')
+              if label=='prices' and not name.startswith('v98-independent-clean4-148-official-archives-'):
+                  raise SystemExit('WRONG_PRICE_SOURCE')
+              if label=='funding' and not ('native' in name and 'funding' in name):
+                  raise SystemExit('WRONG_FUNDING_SOURCE')
+              target=Path('/tmp/v98_independent/b0/sources')/label
+              target.mkdir(parents=True,exist_ok=True)
+              archive=target/'artifact.zip'
+              with archive.open('wb') as stream:
+                  subprocess.run(['gh','api',f'repos/{repo}/actions/artifacts/{artifact_id}/zip'],stdout=stream,check=True)
+              with zipfile.ZipFile(archive) as z:
+                  for item in z.infolist():
+                      if not (target/item.filename).resolve().is_relative_to(target.resolve()):
+                          raise SystemExit('ZIP_PATH_TRAVERSAL')
+                  z.extractall(target)
+              print('PINNED_SOURCE',label,artifact_id)
+          PY
+      - name: Resolve manifests and validate native Clean-4 training history
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          root=Path('/tmp/v98_independent/b0/sources')
+          prices=list((root/'prices').rglob('source_manifest.json'))
+          funding=list((root/'funding').rglob('funding_manifest.json'))
+          if len(prices)!=1 or len(funding)!=1:
+              raise SystemExit(f'MISSING_OR_AMBIGUOUS_MANIFESTS {len(prices)} {len(funding)}')
+          (root/'paths.env').write_text(f'PRICES={prices[0].parent}\nMANIFEST={prices[0]}\nFUNDING={funding[0].parent}\n')
+          PY
+          cat /tmp/v98_independent/b0/sources/paths.env >> "$GITHUB_ENV"
+      - name: Audit all five cost regimes and historical checkpoint hashes
+        run: python -m research.v98_independent.v98_c27_independent_continuation_audit_20261224 --prices "$PRICES" --manifest "$MANIFEST" --funding "$FUNDING" --output /tmp/v98_independent/b0/independent_dot_audit.json
+      - name: Require all five audits, never validation or promotion
+        run: |
+          python - <<'PY'
+          import json
+          d=json.load(open('/tmp/v98_independent/b0/independent_dot_audit.json'))
+          assert d['holdout_accessed'] is False and d['promotion_eligible'] is False
+          assert set(d['scenarios'])=={'1x','2x','4x','8x','12x'}
+          for scale,x in d['scenarios'].items():
+              assert x['straight']['checked_hours']==15048
+              assert x['straight']['independent_accounting_reconciled'] is True
+              assert [v['checked_hours'] for v in x['two_processes']]==[6000,9048]
+              assert all(v['independent_accounting_reconciled'] for v in x['two_processes'])
+              print('V98_FIVE_SCALE_TRAINING_AUDIT', scale, x['training_final_equity'], x['checkpoint_sha256'])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-independent-dot-c27-training-audit-${{ github.run_id }}
+          path: /tmp/v98_independent/b0/independent_dot_audit.json
+          retention-days: 90
