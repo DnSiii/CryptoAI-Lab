@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "PENDING_REPEAT_EXACT_REPLAY",
+  "status": "REPEATED_EXACT_REPLAY_CONFIRMED",
   "engine": "v16",
   "first_replay": {
     "run_id": 51624536229,
@@ -8,7 +8,15 @@
     "head_commit": "6a64fd98f54e1f9e16229d62859052ef667c2775",
     "successful": true
   },
-  "second_replay": null,
+  "second_replay": {
+    "run_id": 51625920590,
+    "job_id": 159573018797,
+    "head_commit": "9de9bcdd272a465721d739d13bc2c7d41e4d8369",
+    "successful": true,
+    "matched_first_proof": true,
+    "archive_input_method": "Pinned historical Git objects fetched read-only; same source and data manifests exact",
+    "marker": "SECOND_EXACT_REPLAY_MATCHES_FIRST_PROVENANCE_AND_RAW (both cases)"
+  },
   "source_published_ledger_blob": "505578603baaf7b523439f8ae802d5c2deff0798",
   "cases": {
     "sept": {
