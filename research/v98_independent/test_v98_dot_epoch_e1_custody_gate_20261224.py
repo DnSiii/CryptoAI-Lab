@@ -73,12 +73,12 @@ class CustodyTests(unittest.TestCase):
             regimes=[hours//3,hours//3,hours-2*(hours//3)]
             return {"hours":hours,"calendar_days":days,"positive_days":pos,"return":ret,
                     "compounded_cagr":(end/start)**(365.2425/days)-1,"max_drawdown":.1,"daily_pf":1.4,
-                    "daily_payoff":1.3,"daily_win_rate_including_flat":pos/days,"turnover":8,
-                    "fees":.01,"native_funding":.01,"p01":-.02,"p05":-.01,"worst_day":-.03,
+                    "daily_payoff":1.3,"daily_win_rate_including_flat":pos/days,"turnover":days*.01,
+                    "fees":days*.0001,"native_funding":days*.0001,"p01":-.02,"p05":-.01,"worst_day":-.03,
                     "concentration_hhi":.25,"max_asset_abs_weight":.25,"max_gross":.95,
                     "initial_equity":start,"final_equity":end,"ruin":False,
                     "hard_cap_breaches":0,"unaudited_rows":0,
-                    "regime_reports":{k:{"hours":n,"return":.03} for k,n in zip(("BULL","BEAR","SIDEWAYS"),regimes)}}
+                    "regime_reports":{k:{"hours":n,"return":(end/start)**(n/hours)-1} for k,n in zip(("BULL","BEAR","SIDEWAYS"),regimes)}}
         prev=10000.
         for lo,hi in t["folds"]:
             hours=int((g.utc(hi)-g.utc(lo)).total_seconds()/3600);end=prev*1.1
@@ -150,10 +150,10 @@ class CustodyTests(unittest.TestCase):
         old=x["positive_days"];x["positive_days"]=x["calendar_days"]//2;x["daily_win_rate_including_flat"]=x["positive_days"]/x["calendar_days"]
         with self.assertRaisesRegex(ValueError,"METRIC_BASE_PF_OR_POSITIVE_DAYS"):self.v()
         x["positive_days"]=old;x["daily_win_rate_including_flat"]=old/x["calendar_days"]
-        y=self.metrics["folds"][1]["scenarios"]["4x"]; old_ret=y["return"];old_eq=y["final_equity"]
-        y["return"]=-.01;y["final_equity"]=y["initial_equity"]*.99
+        y=self.metrics["folds"][1]["scenarios"]["4x"]; old_ret=y["return"];old_eq=y["final_equity"];old_cagr=y["compounded_cagr"]
+        y["return"]=-.01;y["final_equity"]=y["initial_equity"]*.99;y["compounded_cagr"]=.99**(365.2425/y["calendar_days"])-1
         with self.assertRaisesRegex(ValueError,"METRIC_NONPOSITIVE_RETURN"):self.v()
-        y["return"]=old_ret;y["final_equity"]=old_eq
+        y["return"]=old_ret;y["final_equity"]=old_eq;y["compounded_cagr"]=old_cagr
         self.metrics["overall"]["4x"]["regime_reports"]["BEAR"]["return"]=-.01
         with self.assertRaisesRegex(ValueError,"METRIC_UNDERCOVERED_OR_NEGATIVE_REGIME"):self.v()
     def test_protocol_and_json_duplicates(self):
@@ -177,5 +177,14 @@ class CustodyTests(unittest.TestCase):
         m["scenarios"]["8x"]["sha256"]=m["scenarios"]["12x"]["sha256"]
         with self.assertRaisesRegex(ValueError,"C27_SWAPPED_OR_WRONG_CARRY"):
             g.verify_c27_carry_manifest_metadata(m,g.C27_CARRY_ARTIFACT_SHA256,P)
+
+    def test_signed_inconsistent_cagr_regime_and_folds(self):
+        x=self.metrics["overall"]["1x"];old=x["compounded_cagr"];x["compounded_cagr"]+=.1
+        with self.assertRaisesRegex(ValueError,"METRIC_CAGR_RECONCILIATION"):self.v()
+        x["compounded_cagr"]=old
+        rg=x["regime_reports"]["BULL"];r=rg["return"];rg["return"]+=.01
+        with self.assertRaisesRegex(ValueError,"METRIC_REGIME_RETURN_RECONCILIATION"):self.v()
+        rg["return"]=r;x["fees"]+=.1
+        with self.assertRaisesRegex(ValueError,"METRIC_FOLD_ACCOUNTING_FEES"):self.v()
 
 if __name__=="__main__": unittest.main()
