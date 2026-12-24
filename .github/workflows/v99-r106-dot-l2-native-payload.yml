@@ -30,7 +30,7 @@ jobs:
           assert a['workflow_run']['id']==51629637742 and a['expired'] is False and a['digest']=='sha256:39fcd03d96eec7930b5c0b42f8f58aa2ffc06e92a74ec4d8bc47dadeda770362'
           PY
           gh run download 51629637742 --repo "$GITHUB_REPOSITORY" --name v99-r106-dot-okx-train-book-full-daily-metadata-51629637742 --dir research_evidence/original_l2_metadata
-      - name: Probe one deterministic smallest listed native L2 archive, maximum 30 MB
+      - name: Probe one deterministic smallest listed native L2 archive, maximum 32 MB decimal (one provider <30 sizeMB listing)
         run: python -m research.tools.v99_r106_dot_l2_native_payload research_evidence/original_l2_metadata research_evidence/l2_payload_probe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
