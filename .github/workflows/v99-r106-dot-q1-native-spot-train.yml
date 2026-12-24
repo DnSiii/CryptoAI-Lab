@@ -1,0 +1,59 @@
+name: V99 R106 DOT Q1 one-shot native spot TRAIN
+on:
+  push:
+    branches: [research/v99-r106-dot-cppi-native-train-20261224]
+    paths:
+      - '.github/workflows/v99-r106-dot-q1-native-spot-train.yml'
+      - 'research/tools/v99_r106_q1_cppi_spot_train.py'
+      - 'research/verification/independent_v99_r106_q1_cppi_spot_train.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  one-shot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUNBUFFERED: '1'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify ex-ante preregistration and exact archive metadata
+        run: |
+          git merge-base --is-ancestor 3735816bf152c50fbb40442ffc42c5523f70754d HEAD
+          python - <<'PY'
+          import json,os,urllib.request
+          url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']
+          def get(path):
+              rq=urllib.request.Request(url+path,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(rq,timeout=20) as r:return json.load(r)
+          run=get('/actions/runs/40019588739');a=get('/actions/artifacts/12530930011')
+          assert run['id']==40019588739 and run['conclusion']=='success'
+          assert a['workflow_run']['id']==run['id'] and a['expired'] is False
+          assert a['digest']=='sha256:b5451e0bcacb0f38433589c61a9ce7db1c4fae7cad667c5ffeb1c383ba747204'
+          print('EX_ANTE_Q1_AND_ORIGINAL_TRAIN_ARCHIVE_METADATA_ATTESTED')
+          PY
+      - name: Download only authorized original TRAIN four-leg archive
+        run: |
+          gh run download 40019588739 --repo "$GITHUB_REPOSITORY" --name d1-train-four-leg-backfill-40019588739 --dir research_evidence/q1_original_train
+      - name: Revalidate original TRAIN raw pages before economics
+        run: python -m research.verification.independent_d1_native_train_receipts research_evidence/q1_original_train
+      - name: Q1 one-shot model severe and supersevere TRAIN
+        run: python -m research.tools.v99_r106_q1_cppi_spot_train research_evidence/q1_original_train research_evidence/q1_result
+      - name: Independent analytic accounting and every-hour oracle / final immutable gate verdict
+        run: python -m research.verification.independent_v99_r106_q1_cppi_spot_train research_evidence/q1_original_train research_evidence/q1_result
+      - name: Archive original model only results even if verification rejects
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v99-q1-one-shot-model-only-train-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: warn
+          path: research_evidence/q1_result
