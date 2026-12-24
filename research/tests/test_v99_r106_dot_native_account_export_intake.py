@@ -1,6 +1,7 @@
 """Synthetic structural failure controls only; no account data or PnL."""
-import hashlib,json,tempfile,unittest
-from datetime import datetime,timezone
+import contextlib,hashlib,io,json,stat,tempfile,unittest
+from unittest.mock import patch
+from datetime import datetime,timezone,timedelta
 from pathlib import Path
 from research.tools import v99_r106_dot_native_account_export_intake as m
 
@@ -32,8 +33,8 @@ class Fixture:
         payload={"code":"0","msg":"","data":rows};body=json.dumps(payload).encode()
         (self.root/name).write_bytes(body)
         self.manifest["receipts"].append(dict(kind=kind,endpoint=ep,params=p,page_index=page,
-            raw_path=name,raw_sha256=h(body),requested_utc="2026-12-24T18:01:00Z",
-            received_utc="2026-12-24T18:01:01Z",account_subject_ref=SUBJECT,environment="DEMO"))
+            raw_path=name,raw_sha256=h(body),requested_utc=(datetime(2026,12,24,18,1,0,tzinfo=timezone.utc)+timedelta(seconds=page*2)).isoformat(),
+            received_utc=(datetime(2026,12,24,18,1,1,tzinfo=timezone.utc)+timedelta(seconds=page*2)).isoformat(),account_subject_ref=SUBJECT,environment="DEMO"))
         return self.manifest["receipts"][-1]
     def mutate_raw(self,index,fn):
         r=self.manifest["receipts"][index];p=self.root/r["raw_path"];d=json.loads(p.read_text());fn(d)
@@ -216,5 +217,44 @@ class Tests(unittest.TestCase):
         self.f.add("fee",[fee()]);self.f.manifest["source_scope"]="TRAIN_HISTORICAL"
         self.f.manifest["window_start_utc"]="2022-01-01T00:00:00Z";self.f.manifest["window_end_exclusive_utc"]="2022-02-01T00:00:00Z"
         d=self.f.result();self.assertFalse(d["historical_fee_schedule_authenticated"]);self.assertFalse(d["complete_train_source_authenticated"])
+
+    def test_extra_envelope_keys_veto(self):
+        self.f.add("fee",[fee()]);self.f.mutate_raw(0,lambda d:d.update(source="unverified_wrapper"))
+        self.bad("NOT_SUCCESSFUL_ORIGINAL_RESPONSE")
+
+    def test_pagination_query_precedes_previous_receipt(self):
+        self.f.add("fill",[fill()],limit=1)
+        r=self.f.add("fill",[],limit=1,page=1,after="300")
+        r["requested_utc"]="2026-12-24T18:01:00Z"
+        self.bad("BROKEN_OR_REDUNDANT_CURSOR_CHAIN")
+
+    def test_raw_custody_inside_git_tree_veto(self):
+        self.f.add("fee",[fee()]);(self.f.root/".git").mkdir()
+        self.bad("PRIVATE_INPUT_INSIDE_GIT_WORKTREE_FORBIDDEN")
+
+    def test_cli_redaction_mode_and_no_overwrite(self):
+        self.f.add("fill",[fill()]);self.f.save()
+        with tempfile.TemporaryDirectory() as outside:
+            target=Path(outside)/"summary.json"
+            args=["intake","--private-root",str(self.f.root),"--redacted-output",str(target)]
+            output=io.StringIO()
+            with patch("sys.argv",args),contextlib.redirect_stdout(output):
+                m.main()
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode),0o600)
+            self.assertNotIn(PRIVATE_VALUE,target.read_text());self.assertNotIn(SUBJECT,target.read_text())
+            self.assertNotIn(PRIVATE_VALUE,output.getvalue())
+            before=target.read_bytes()
+            with patch("sys.argv",args),contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):
+                m.main()
+            self.assertEqual(before,target.read_bytes())
+
+    def test_cli_error_does_not_create_report_or_leak_value(self):
+        self.f.add("fee",[fee()]);self.f.mutate_raw(0,lambda d:d.update(secretKey="SUPER_PRIVATE_TEST_VALUE"));self.f.save()
+        with tempfile.TemporaryDirectory() as outside:
+            out=Path(outside)/"summary.json";err=io.StringIO()
+            with patch("sys.argv",["intake","--private-root",str(self.f.root),"--redacted-output",str(out)]),contextlib.redirect_stderr(err),self.assertRaises(SystemExit):
+                m.main()
+            self.assertFalse(out.exists());self.assertNotIn("SUPER_PRIVATE_TEST_VALUE",err.getvalue())
+            self.assertIn("SECRET_OR_IDENTITY_FIELD_FORBIDDEN",err.getvalue())
 
 if __name__=="__main__":unittest.main()
