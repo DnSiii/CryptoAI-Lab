@@ -33,51 +33,40 @@ jobs:
           test "$(git rev-parse HEAD:research/v98_independent/v98_c27_two_clock_governor.py)" = 632b50dae1d37285497823e49c7a518939920417
       - name: Synthetic adversarial accounting tests, no future data
         run: python -m unittest -v research.v98_independent.test_v98_c27_independent_continuation_audit_20261224
-      - name: Retrieve pinned V98-only authenticated Clean-4 sources
+      - name: Reacquire original public training archives only, after pinned artifacts expired
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          PYTHONPATH: research/v98_independent
         run: |
           set -euo pipefail
-          mkdir -p /tmp/v98_independent/b0/sources
-          python - <<'PY'
-          import json, os, subprocess, zipfile
-          from pathlib import Path
-          repo=os.environ['GH_REPO']
-          for label,artifact_id in {'prices':13444665313,'funding':13464271018}.items():
-              a=json.loads(subprocess.check_output(['gh','api',f'repos/{repo}/actions/artifacts/{artifact_id}'],text=True))
-              name=a.get('name','').lower()
-              if a.get('expired') or a.get('workflow_run',{}).get('head_branch')!='research/v98-independent-zero':
-                  raise SystemExit(f'PINNED_SOURCE_UNAVAILABLE {label} {artifact_id}')
-              if label=='prices' and not name.startswith('v98-independent-clean4-148-official-archives-'):
-                  raise SystemExit('WRONG_PRICE_SOURCE')
-              if label=='funding' and not ('native' in name and 'funding' in name):
-                  raise SystemExit('WRONG_FUNDING_SOURCE')
-              target=Path('/tmp/v98_independent/b0/sources')/label
-              target.mkdir(parents=True,exist_ok=True)
-              archive=target/'artifact.zip'
-              with archive.open('wb') as stream:
-                  subprocess.run(['gh','api',f'repos/{repo}/actions/artifacts/{artifact_id}/zip'],stdout=stream,check=True)
-              with zipfile.ZipFile(archive) as z:
-                  for item in z.infolist():
-                      if not (target/item.filename).resolve().is_relative_to(target.resolve()):
-                          raise SystemExit('ZIP_PATH_TRAVERSAL')
-                  z.extractall(target)
-              print('PINNED_SOURCE',label,artifact_id)
-          PY
-      - name: Resolve manifests and validate native Clean-4 training history
+          python -m pip install 'numpy>=1.26,<3' 'pandas>=2.1,<3'
+          mkdir -p /tmp/v98_independent/full_official_source /tmp/v98_independent/native_funding
+          python research/v98_independent/phase243_clean4_official_archive_acquire.py --archive-root /tmp/v98_independent/full_official_source > /tmp/v98_independent/full_official_source_receipt.json &
+          price_pid=$!
+          python research/v98_independent/phase243_native_funding_archive.py --root /tmp/v98_independent/native_funding > /tmp/v98_independent/native_funding_receipt.json &
+          funding_pid=$!
+          wait "$price_pid"
+          wait "$funding_pid"
+          python research/v98_independent/phase243_clean4_canonicalize.py --archive-root /tmp/v98_independent/full_official_source --receipt /tmp/v98_independent/full_official_source_receipt.json --output-root /tmp/v98_independent/clean4_canonical
+          python research/v98_independent/phase243_native_funding_canonicalize.py --root /tmp/v98_independent/native_funding --receipt /tmp/v98_independent/native_funding_receipt.json --output-root /tmp/v98_independent/native_funding_canonical
+      - name: Require byte-identical historical manifest hashes before any replay
         run: |
           set -euo pipefail
-          python - <<'PY'
-          from pathlib import Path
-          root=Path('/tmp/v98_independent/b0/sources')
-          prices=list((root/'prices').rglob('source_manifest.json'))
-          funding=list((root/'funding').rglob('funding_manifest.json'))
-          if len(prices)!=1 or len(funding)!=1:
-              raise SystemExit(f'MISSING_OR_AMBIGUOUS_MANIFESTS {len(prices)} {len(funding)}')
-          (root/'paths.env').write_text(f'PRICES={prices[0].parent}\nMANIFEST={prices[0]}\nFUNDING={funding[0].parent}\n')
-          PY
-          cat /tmp/v98_independent/b0/sources/paths.env >> "$GITHUB_ENV"
+          sha256sum /tmp/v98_independent/clean4_canonical/source_manifest.json /tmp/v98_independent/native_funding_canonical/funding_manifest.json
+          echo "01e7bdeb8bcaf34ee898e322cf20f4479c0e25a9066b40f8cd2446286259f8a8  /tmp/v98_independent/clean4_canonical/source_manifest.json" | sha256sum -c -
+          echo "f33094dfc065aa862a529d46f36e15f8a418ab085780214a0423488d2ff49622  /tmp/v98_independent/native_funding_canonical/funding_manifest.json" | sha256sum -c -
+          echo "PRICES=/tmp/v98_independent/clean4_canonical" >> "$GITHUB_ENV"
+          echo "MANIFEST=/tmp/v98_independent/clean4_canonical/source_manifest.json" >> "$GITHUB_ENV"
+          echo "FUNDING=/tmp/v98_independent/native_funding_canonical" >> "$GITHUB_ENV"
+      - name: Preserve recovered exact training canonical manifests and files
+        uses: actions/upload-artifact@v4
+        with:
+          name: v98-independent-dot-restored-pinned-training-${{ github.run_id }}
+          path: |
+            /tmp/v98_independent/clean4_canonical/
+            /tmp/v98_independent/native_funding_canonical/
+            /tmp/v98_independent/full_official_source_receipt.json
+            /tmp/v98_independent/native_funding_receipt.json
+          retention-days: 90
       - name: Audit all five cost regimes and historical checkpoint hashes
         run: python -m research.v98_independent.v98_c27_independent_continuation_audit_20261224 --prices "$PRICES" --manifest "$MANIFEST" --funding "$FUNDING" --output /tmp/v98_independent/b0/independent_dot_audit.json
       - name: Require all five audits, never validation or promotion
