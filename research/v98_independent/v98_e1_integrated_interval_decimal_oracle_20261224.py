@@ -3,8 +3,17 @@
 No primary replay, source reader, trade or signal imports.
 """
 from decimal import Decimal,localcontext
-import itertools
-from .v98_e1_physical_ledger_decimal_oracle_20261224 import recursive_check
+import itertools,math
+def recursive_check(expected,actual,where="root"):
+    if isinstance(expected,dict):
+        if not isinstance(actual,dict) or set(expected)!=set(actual):raise ValueError("ORACLE_KEYS_"+where)
+        for k in expected:recursive_check(expected[k],actual[k],where+"/"+k)
+    elif isinstance(expected,list):
+        if not isinstance(actual,list) or len(expected)!=len(actual):raise ValueError("ORACLE_LENGTH_"+where)
+        for j,(a,b) in enumerate(zip(expected,actual)):recursive_check(a,b,where+"/"+str(j))
+    elif expected is None or isinstance(expected,(bool,str,int)):
+        if type(expected)!=type(actual) or expected!=actual:raise ValueError("ORACLE_LABEL_"+where)
+    elif type(actual) not in (int,float) or not math.isclose(float(expected),float(actual),rel_tol=1e-9,abs_tol=1e-9):raise ValueError("ORACLE_NUMBER_"+where)
 A=("BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT")
 SCOPE="SYNTHETIC_ONLY_NOT_EXCHANGE_EXECUTION"
 def D(x):return Decimal(str(x))
