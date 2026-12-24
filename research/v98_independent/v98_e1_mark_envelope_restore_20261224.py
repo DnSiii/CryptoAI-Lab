@@ -71,14 +71,21 @@ def run(root,prices,manifest,funding):
             w=csv.writer(o);w.writerow(("open_time_ms","open","high","low","close"))
             for t in sorted(books[a]):w.writerow((t,*books[a][t]))
         hashes[a]=sha(f.read_bytes())
+        raw_events={}
+        with (Path(funding)/(a+"_native_funding.csv")).open(newline="") as n:
+            for row in csv.DictReader(n):
+                raw=int(row["funding_time_ms"]);raw_events[raw-raw%H]=(raw,row["funding_rate"])
+        if set(raw_events)!=set(d["funding"][a]):raise ValueError("MARK_NATIVE_EVENT_BINDING")
         for t,rate in sorted(d["funding"][a].items()):
             current=books[a][t];previous=books[a].get(t-H)
             lo=min(current[2],previous[2]) if previous else current[2];hi=max(current[1],previous[1]) if previous else current[1]
             if previous is None and t!=START_MS:raise ValueError("MARK_MISSING_PRECEDING")
-            events.append((a,t,repr(rate),str(lo),str(hi),str(t-H) if previous else "",str(previous is None).lower()))
+            raw,raw_rate=raw_events[t]
+            if float(raw_rate)!=rate:raise ValueError("MARK_NATIVE_RATE_BINDING")
+            events.append((a,t,raw,raw_rate,str(lo),str(hi),str(t-H) if previous else "",str(previous is None).lower()))
     f=root/"funding-mark-envelope.csv"
     with f.open("w",newline="") as o:
-        w=csv.writer(o);w.writerow(("asset","funding_time_ms","native_rate","mark_lower","mark_upper","preceding_hour_ms","left_censored"));w.writerows(events)
+        w=csv.writer(o);w.writerow(("asset","funding_time_ms","raw_funding_time_ms","native_rate","mark_lower","mark_upper","preceding_hour_ms","left_censored"));w.writerows(events)
     if len(events)!=13524:raise ValueError("MARK_FUNDING_COUNT")
     r={"status":"OFFICIAL_TRAIN_MARK_CANDLE_ENVELOPE_SOURCE_ONLY_NOT_EXACT","monthly":148,"daily":len(days),"hours":27048,"asset_hours":108192,"events":len(events),"left_censored_events":sum(e[-1]=="true" for e in events),
        "archives":sorted(receipts,key=lambda x:(x["asset"],x["period"])),"mark_csv_sha256":hashes,"event_csv_sha256":sha(f.read_bytes()),
