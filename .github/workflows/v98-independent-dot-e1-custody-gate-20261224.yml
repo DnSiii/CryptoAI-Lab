@@ -1,0 +1,41 @@
+name: V98 Independent E1 Custody Gate Synthetic Adversarial
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths:
+      - '.github/workflows/v98-independent-dot-e1-custody-gate-20261224.yml'
+      - 'research/v98_independent/v98_dot_epoch_e1_custody_protocol_20261224.json'
+      - 'research/v98_independent/v98_dot_epoch_e1_custody_gate_20261224.py'
+      - 'research/v98_independent/test_v98_dot_epoch_e1_custody_gate_20261224.py'
+permissions:
+  contents: read
+jobs:
+  gate-only-no-data:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: research/v98_independent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify pinned protocol bytes and run synthetic-only signature tests
+        run: |
+          set -euo pipefail
+          echo "fd03102da99f86bda7f891c04317ddee17b69ce7f10a5f0f0750c11a9512db5c  research/v98_independent/v98_dot_epoch_e1_custody_protocol_20261224.json" | sha256sum -c -
+          python -m unittest -v research.v98_independent.test_v98_dot_epoch_e1_custody_gate_20261224
+      - name: Deny real gate by default and prove no final opener or source input
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from research.v98_independent.v98_dot_epoch_e1_custody_gate_20261224 import production_check,strict_load
+          p=Path('research/v98_independent/v98_dot_epoch_e1_custody_protocol_20261224.json').read_bytes()
+          e=strict_load(p)['next_epoch']
+          r=production_check(p,e['candidate_id'],e['validation']['start_utc'],e['validation']['end_utc'])
+          assert r['status']=='DENIED_NO_APPROVED_INDEPENDENT_TRUST_ANCHORS' and r['future_market_read'] is False
+          print('V98_E1_PRODUCTION_DENIED_NO_FUTURE_DATA')
+          PY
