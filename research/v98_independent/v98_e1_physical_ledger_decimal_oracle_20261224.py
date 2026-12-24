@@ -51,6 +51,7 @@ def decimal_replay(initial,events,scale):
             absclip={a:min(abs(w1[a]),D(".30")) for a in A};g=sum(absclip.values())
             ratio=min(D(1),D(".85")/g) if g else D(1)
             nextqueue={a:Decimal(0) if abs(w1[a])<D("1e-15") else max(D(0),min(D(1),1-absclip[a]*ratio/abs(w1[a]))) for a in A}
+            nextqueue={a:Decimal(0) if v<D("1e-12") else v for a,v in nextqueue.items()}
             flags=[]
             if rb["hard_breach"]:flags.append("PREMARK_HARD_CAP")
             if ra["hard_breach"]:flags.append("POSTFILL_HARD_CAP")
