@@ -95,6 +95,11 @@ def audit(root):
         verified[k]={"rows":N,"ledger_sha256":h.hexdigest(),"independent_metrics_reconciled":True,
                      "return":got["return"],"daily_pf":got["daily_pf"],"positive_days":got["positive_days"],
                      "max_drawdown":got["max_drawdown"],"fees":got["fees"],"native_funding":got["native_funding"]}
+    # The original runner assembled the five scenarios in 1/2/4/8/12 order; JSON saved sort_keys=True.
+    # Restore the predeclared iteration order before comparing the first failure label.
+    # This is not a change in the economic rejection outcome or metrics.
+    metrics["overall"]={k:metrics["overall"][k] for k in SCALES}
+    for f in metrics["folds"]:f["scenarios"]={k:f["scenarios"][k] for k in SCALES}
     p=json.loads(Path(__file__).with_name("v98_dot_epoch_e1_custody_protocol_20261224.json").read_bytes())
     try:
         check_economic_gate(metrics,p,"training");decision="PASS_TRAINING_GATE_ONLY_NOT_VALIDATION";why=None
