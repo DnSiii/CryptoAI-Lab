@@ -1,0 +1,73 @@
+name: V99 R106 DOT Q2 one-shot native spot TRAIN
+on:
+  push:
+    branches: [research/v99-r106-dot-q2-spot-led-flow-train-20261224]
+    paths:
+      - '.github/workflows/v99-r106-dot-q2-spot-led-flow-train.yml'
+      - 'research/tools/v99_r106_q2_spot_led_flow_train.py'
+      - 'research/verification/independent_v99_r106_q2_spot_led_flow_train.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  one-shot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUNBUFFERED: '1'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify ex-ante preregistration and exact archive metadata
+        run: |
+          git merge-base --is-ancestor e5233d70dbf1b06dd0edcb2dfaca215611b1eeed HEAD
+          python - <<'PY'
+          import json,os,urllib.request
+          url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']
+          def get(path):
+              rq=urllib.request.Request(url+path,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(rq,timeout=20) as r:return json.load(r)
+          run=get('/actions/runs/40019588739');a=get('/actions/artifacts/12530930011')
+          assert run['id']==40019588739 and run['conclusion']=='success'
+          assert a['workflow_run']['id']==run['id'] and a['expired'] is False
+          assert a['digest']=='sha256:b5451e0bcacb0f38433589c61a9ce7db1c4fae7cad667c5ffeb1c383ba747204'
+          print('EX_ANTE_Q2_AND_ORIGINAL_TRAIN_ARCHIVE_METADATA_ATTESTED')
+          PY
+      - name: Download only authorized original TRAIN four-leg archive
+        run: |
+          gh run download 40019588739 --repo "$GITHUB_REPOSITORY" --name d1-train-four-leg-backfill-40019588739 --dir research_evidence/q2_original_train
+      - name: Revalidate original TRAIN raw pages before economics
+        run: python -m research.verification.independent_d1_native_train_receipts research_evidence/q2_original_train
+      - name: Falsify signal leakage against authenticated original bars
+        run: |
+          python - <<'PY'
+          from research.tools.v99_r106_q2_spot_led_flow_train import source,features
+          p,q=source('research_evidence/q2_original_train')
+          for t in (840,1680,4200,8400,12600,15624):
+              baseline=features(p,q,t)
+              for series in p:
+                  for k in (t-1,t,t+1):series[k]*=2.718
+              for series in q:
+                  for k in (t-1,t,t+1):series[k]=(1e18,1e18)
+              assert features(p,q,t)==baseline
+          print('Q2_AUTHENTICATED_ACTUAL_GRID_EMBARGO_PERTURBATION_PASS')
+          PY
+      - name: Q2 one-shot model severe and supersevere TRAIN
+        run: python -m research.tools.v99_r106_q2_spot_led_flow_train research_evidence/q2_original_train research_evidence/q2_result
+      - name: Independent analytic accounting and every-hour oracle / final immutable gate verdict
+        run: python -m research.verification.independent_v99_r106_q2_spot_led_flow_train research_evidence/q2_original_train research_evidence/q2_result
+      - name: Archive original model only results even if verification rejects
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v99-q2-one-shot-model-only-train-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: warn
+          path: research_evidence/q2_result
