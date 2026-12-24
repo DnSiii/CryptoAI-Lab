@@ -184,6 +184,8 @@ def _metric_cell(x,hours,*,scale,base_pf,base_days,overall,regime_gate):
     req(positive(x["initial_equity"]) and positive(x["final_equity"]) and
         math.isclose(x["final_equity"]/x["initial_equity"]-1,x["return"],rel_tol=1e-9,abs_tol=1e-10),
         "METRIC_CAPITAL_RECONCILIATION")
+    expected_cagr=(x["final_equity"]/x["initial_equity"])**(365.2425/days)-1
+    req(math.isclose(x["compounded_cagr"],expected_cagr,rel_tol=1e-9,abs_tol=1e-10),"METRIC_CAGR_RECONCILIATION")
     req(x["ruin"] is False and x.get("hard_cap_breaches")==0 and type(x["hard_cap_breaches"])==int
         and x.get("unaudited_rows")==0 and type(x["unaudited_rows"])==int,"METRIC_RISK_OR_AUDIT")
     req(0<=x["max_drawdown"]<=.35 and 0<=x["max_gross"]<=1+1e-10 and
@@ -210,6 +212,8 @@ def _metric_cell(x,hours,*,scale,base_pf,base_days,overall,regime_gate):
         if regime_gate and scale=="4x":
             req(v["hours"]>=168 and v["return"]>0,"METRIC_UNDERCOVERED_OR_NEGATIVE_REGIME")
     req(n==hours,"METRIC_REGIME_HOURS")
+    regime_factor=math.prod(1+v["return"] for v in reports.values())
+    req(math.isclose(regime_factor,1+x["return"],rel_tol=1e-9,abs_tol=1e-10),"METRIC_REGIME_RETURN_RECONCILIATION")
 
 def check_economic_gate(metrics,protocol,kind):
     """Pure signed-summary gate; this does not itself reproduce market economics."""
@@ -243,6 +247,15 @@ def check_economic_gate(metrics,protocol,kind):
             req(math.isclose(x["initial_equity"],prior,rel_tol=1e-10),"METRIC_FOLD_EQUITY_LINK")
             if i==len(boundaries)-1:
                 req(math.isclose(x["final_equity"],scenarios[k]["final_equity"],rel_tol=1e-10),"METRIC_TERMINAL_EQUITY_LINK")
+    if folds:
+        for k,x in scenarios.items():
+            pieces=[f["scenarios"][k] for f in folds]
+            req(sum(v["positive_days"] for v in pieces)==x["positive_days"],"METRIC_FOLD_POSITIVE_DAYS_RECONCILIATION")
+            for field in ("turnover","fees","native_funding"):
+                req(math.isclose(sum(v[field] for v in pieces),x[field],rel_tol=1e-9,abs_tol=1e-10),"METRIC_FOLD_ACCOUNTING_"+field.upper())
+            req(math.isclose(max(v["max_gross"] for v in pieces),x["max_gross"],rel_tol=1e-9) and
+                math.isclose(max(v["max_asset_abs_weight"] for v in pieces),x["max_asset_abs_weight"],rel_tol=1e-9),
+                "METRIC_FOLD_EXPOSURE_RECONCILIATION")
     return {"stage":kind,"economic_gate_pass":True,"promotion_eligible":False,
             "summary_sha256":sha(canonical(metrics)),"scope":"SIGNED_SUMMARY_GATE_ONLY_NOT_REPLAY"}
 
