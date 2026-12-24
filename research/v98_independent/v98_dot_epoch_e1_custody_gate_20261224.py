@@ -72,6 +72,42 @@ def disposition_c27(protocol,start_utc,end_utc):
             "carry_open_utc":C27_BOUNDARY,"future_market_read":False,
             "economic_replay_allowed":False,"promotion_eligible":False}
 
+
+C27_EXPECTED_CARRIES={
+    "1x":"d04974233e5ffcd7bd02d7f066ae334fdcbf1a9afd80ab0385f186d33d135a85",
+    "2x":"4929795df61116fd74f2d3701e944dc621eb8f34a4f3c6a6c7fca415bedf26fb",
+    "4x":"45ebd09a40bbb2d8c628b1b932b3f9f27d30a19421c4360b5b73699020b004b1",
+    "8x":"07b73ae0f5facf7973a373c3c3f4caef239c838afbfa5fc27836b46bfa54a3a5",
+    "12x":"46abc5af72c09d0ebde46606d76e1843b5ef94d9d83eb26b1d6051f125099cae"}
+C27_CARRY_ARTIFACT_SHA256="079fcee7c635a5bfeb3f866c88921fd037c5748372acc16f64c6f0655d605a50"
+C27_AUDIT_RECEIPT_SHA256="49c1116c21231a18ebe20910918041e72903feccb14e06cc77f5e05a9e514fe8"
+
+def verify_c27_carry_manifest_metadata(manifest,artifact_digest,protocol):
+    """Bind only metadata to the exact prior successful V98 training-export proof.
+
+    A caller claiming an artifact digest is not a download verification. This
+    corroborates receipt identity but can NEVER open validation; the previous
+    CI verified the artifacts separately, and the forbidden-window gate remains.
+    """
+    req(artifact_digest==C27_CARRY_ARTIFACT_SHA256 and
+        manifest.get("status")=="FIVE_TRAINING_CARRIES_RECONCILED_NOT_VALIDATION" and
+        manifest.get("absolute_index")==27048 and type(manifest["absolute_index"])==int and
+        manifest.get("opening_boundary_utc")==C27_BOUNDARY and manifest.get("holdout_accessed") is False and
+        manifest.get("promotion_eligible") is False and
+        manifest.get("audit_receipt_sha256")==C27_AUDIT_RECEIPT_SHA256 and
+        manifest.get("price_manifest_sha256")==protocol["clean_training"]["price_manifest_sha256"] and
+        manifest.get("funding_manifest_sha256")==protocol["clean_training"]["funding_manifest_sha256"],
+        "C27_TRAINING_CARRY_IDENTITY")
+    records=manifest.get("scenarios",{})
+    req(set(records)==set(SCALES),"C27_MISSING_CARRY")
+    for scale,pin in C27_EXPECTED_CARRIES.items():
+        req(records[scale].get("sha256")==pin and records[scale].get("path")==scale+"_checkpoint.json",
+            "C27_SWAPPED_OR_WRONG_CARRY_"+scale)
+    return {"status":"TRAINING_CARRY_METADATA_MATCH_ONLY","artifact_id":17784823446,
+            "carry_open_utc":C27_BOUNDARY,"absolute_index":27048,
+            "scenario_checkpoint_sha256":dict(C27_EXPECTED_CARRIES),"future_market_read":False,
+            "economic_replay_allowed":False,"promotion_eligible":False}
+
 def _verify_sig(payload,key_pem,signature,expected_key_hash):
     req(hexstr(expected_key_hash,64) and sha(key_pem)==expected_key_hash,"UNAPPROVED_SIGNER_KEY")
     req(isinstance(signature,bytes) and len(signature)==64,"ED25519_SIGNATURE_LENGTH")
@@ -260,11 +296,15 @@ def _verify_epoch_metadata(raw_protocol,custody,reviewer,keys,sigs,trust,now):
             "final_holdout_allowed":False,"economic_replay_executed":False,"promotion_eligible":False,
             "next_required":"Separate reviewed validation runner must independently verify bundle bytes, source hashes, native schedule and full causal ledger before scoring the exact validation window."}
 
-def production_check(raw_protocol,candidate_id,requested_start_utc,requested_end_utc,*,custody=None,reviewer=None,keys=None,sigs=None):
+def production_check(raw_protocol,candidate_id,requested_start_utc,requested_end_utc,*,custody=None,reviewer=None,keys=None,sigs=None,carry_manifest=None,carry_artifact_digest=None):
     """Only production entry point; no caller override of trust anchors or current clock."""
     req(sha(raw_protocol)==PIN_PROTOCOL,"PROTOCOL_DIGEST")
     protocol=strict_load(raw_protocol)
-    if candidate_id=="C27": return disposition_c27(protocol,requested_start_utc,requested_end_utc)
+    if candidate_id=="C27":
+        result=disposition_c27(protocol,requested_start_utc,requested_end_utc)
+        if carry_manifest is not None:
+            result["training_carry_binding"]=verify_c27_carry_manifest_metadata(carry_manifest,carry_artifact_digest,protocol)
+        return result
     req(candidate_id==protocol["next_epoch"]["candidate_id"] and
         requested_start_utc==protocol["next_epoch"]["validation"]["start_utc"] and
         requested_end_utc==protocol["next_epoch"]["validation"]["end_utc"],"REQUESTED_WINDOW")
