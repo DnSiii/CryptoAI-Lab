@@ -3,13 +3,13 @@
 Source-only: no orders, no reconstruction across missing days, no economic
 trial. Capped one file by listing size and actual byte count, never a paid source.
 """
-import hashlib,json,sys,zipfile,gzip,io
+import hashlib,json,sys,zipfile,gzip,io,tarfile
 from datetime import datetime,timezone
 from pathlib import Path
 from decimal import Decimal
 from urllib.parse import urlsplit
 from urllib.request import Request,urlopen
-CAP=30_000_000
+CAP=32_000_000
 MEMBER_CAP=300_000_000
 START=datetime(2021,12,9,tzinfo=timezone.utc).date()
 END=datetime(2023,9,30,tzinfo=timezone.utc).date()
@@ -48,7 +48,8 @@ def main(root,out):
             with urlopen(Request(url,headers={"User-Agent":"CryptoAI-Lab-R106-DATA-Only","Accept":"application/octet-stream"}),timeout=45) as r:
                 if r.status!=200 or urlsplit(r.geturl()).hostname!="static.okx.com":raise ValueError("wrong provider source")
                 length=r.headers.get("Content-Length")
-                if length and int(length)>CAP:raise ValueError("actual content-length exceeds 30MB")
+                result['provider_content_length_bytes']=int(length) if length else None
+                if length and int(length)>CAP:raise ValueError("actual content-length exceeds 32MB")
                 raw=r.read(CAP+1)
             if not raw or len(raw)>CAP:raise ValueError("bounded byte cap")
             member_names=[]; header_probe=[]
@@ -67,6 +68,25 @@ def main(root,out):
                                 header_probe.append({"member":i.filename,"first_record_type":type(obj).__name__,"first_record_fields":sorted(obj) if isinstance(obj,dict) else None})
                             except (UnicodeDecodeError,json.JSONDecodeError):
                                 header_probe.append({"member":i.filename,"first_record_type":"not a single JSON record","first_line_bytes":len(line)})
+            elif raw[:2]==b"\x1f\x8b" and name.endswith(".tar.gz"):
+                # Venue reports sizeMB likely in MiB; cap 32 MB decimal for one
+                # advertised <30 sizeMB file only. Never extract filesystem paths.
+                with tarfile.open(fileobj=io.BytesIO(raw),mode='r:gz') as tar:
+                    infos=tar.getmembers()
+                    regular=[i for i in infos if i.isfile()]
+                    if not regular or len(regular)>8 or sum(i.size for i in regular)>MEMBER_CAP or any(not i.isfile() and not i.isdir() for i in infos):
+                        raise ValueError("unsafe/oversized tar members")
+                    for i in regular:
+                        if Path(i.name).name!=i.name:raise ValueError("nonplain tar member name")
+                        member_names.append({"name":i.name,"uncompressed_bytes":i.size})
+                        with tar.extractfile(i) as f:
+                            line=f.readline(500_000)
+                            if not line:raise ValueError("empty member")
+                            try:
+                                obj=json.loads(line)
+                                header_probe.append({"member":i.name,"first_record_type":type(obj).__name__,"first_record_fields":sorted(obj) if isinstance(obj,dict) else None})
+                            except (UnicodeDecodeError,json.JSONDecodeError):
+                                header_probe.append({"member":i.name,"first_record_type":"not a single JSON record","first_line_bytes":len(line)})
             elif raw[:2]==b"\x1f\x8b":
                 with gzip.GzipFile(fileobj=io.BytesIO(raw)) as f:
                     line=f.readline(500_000)
