@@ -1,0 +1,73 @@
+name: V99 R106 Q1 immutable failure attribution (no retune)
+on:
+  push:
+    branches: [research/v99-r106-dot-cppi-native-train-20261224]
+    paths:
+      - '.github/workflows/v99-r106-dot-q1-failure-attribution.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  attribution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: v99-q1-one-shot-model-only-train-51628478169
+          run-id: '51628478169'
+          github-token: ${{ github.token }}
+          path: research_evidence/q1_original
+      - name: Attribute unchanged economic rejection from original hourly journal only
+        run: |
+          python - <<'PY'
+          import csv,math,json,hashlib
+          from pathlib import Path
+          root=Path('research_evidence/q1_original')
+          verdict=json.loads((root/'q1_independent_verdict.json').read_text())
+          assert verdict['status']=='Q1_PERMANENTLY_REJECTED_NO_RETUNE' and verdict['independent_hourly_account_replay_pass'] is True
+          out={}
+          for scenario in ('severe','supersevere'):
+              p=root/(scenario+'.csv');rows=list(csv.DictReader(p.open()))
+              assert len(rows)==15864 and [int(r['hour']) for r in rows]==list(range(15864))
+              eq=1.;peak=1.;gross=cost=0.;by={}
+              targets=[]
+              for r in rows:
+                  nav=float(r['nav']);debit=float(r['model_cost'])
+                  # From exact self-financing journal: period equity change
+                  # plus modeled execution debit is the mark-to-market effect.
+                  g=nav-eq+debit;gross+=g;cost+=debit
+                  risk=1-float(r['cash'])/nav
+                  d=by.setdefault(r['regime'],dict(hours=0,exposure_sum=0.,market_mark_effect=0.,model_cost=0.))
+                  d['hours']+=1;d['exposure_sum']+=risk;d['market_mark_effect']+=g;d['model_cost']+=debit
+                  if r['action']=='REBALANCE':targets.append(float(r['target_btc'])+float(r['target_eth']))
+                  eq=nav;peak=max(peak,nav)
+              assert abs((eq-1)-(gross-cost))<1e-8
+              assert abs((eq-1)-verdict['scenarios'][scenario]['roi'])<1e-8
+              assert abs(cost-verdict['scenarios'][scenario]['modeled_cost'])<1e-8
+              out[scenario]={'roi':eq-1,'mark_to_market_effect_initial_capital':gross,
+                             'execution_debit_initial_capital':cost,
+                             'mean_daily_target_exposure':sum(targets)/len(targets),
+                             'max_daily_target_exposure':max(targets),
+                             'min_daily_target_exposure':min(targets),
+                             'regime_attribution_no_selection':by,
+                             'original_journal_sha256':hashlib.sha256(p.read_bytes()).hexdigest()}
+          report={'status':'Q1_REJECTION_CAUSE_READ_ONLY_NO_RETUNE','attribution':out,'new_economic_trials':0,
+                  'holdout_accessed':False,'promotion_authorized':False}
+          Path('research_evidence/q1_failure_attribution.json').write_text(json.dumps(report,sort_keys=True,indent=2)+'\n')
+          print(json.dumps(report,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v99-q1-original-rejection-attribution-${{ github.run_id }}
+          path: research_evidence/q1_failure_attribution.json
+          retention-days: 90
+          if-no-files-found: error
