@@ -2,7 +2,10 @@ name: V99 R106 DOT bounded original native source chain registry audit
 on:
   push:
     branches: [research/v99-r106-dot-forward-source-gate-20261224]
-    paths: ['research/v99_r106_dot_native_source_chain_registry.json']
+    paths:
+      - 'research/v99_r106_dot_native_source_chain_registry.json'
+      - 'research/verification/independent_v99_r106_dot_native_source_chain.py'
+      - '.github/workflows/v99-r106-dot-native-source-chain-registry.yml'
 permissions:
   contents: read
   actions: read
@@ -37,7 +40,7 @@ jobs:
               subprocess.run(['gh','run','download',run,'--repo',os.environ['GITHUB_REPOSITORY'],'--name',a['name'],'--dir','research_evidence/chain/'+run],check=True)
           print('ALL_DISTINCT_ORIGINAL_SOURCE_ARTIFACT_METADATA_BINDINGS_VERIFIED')
           PY
-      - name: Independently reproduce every hourly pair and direct all-bundle overlap
+      - name: Independently reproduce every hourly pair and direct all-bundle overlap and original observation union
         run: python -m research.verification.independent_v99_r106_dot_native_source_chain research_evidence/chain research/v99_r106_dot_native_source_chain_registry.json research_evidence/source_chain_audit
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
