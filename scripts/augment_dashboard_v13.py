@@ -13,6 +13,7 @@ sys.path.insert(0, str(PROJECT / "scripts"))
 from cryptoai_v13.backtest import exact_fast
 from paper_once_v13 import apply_funding_quarantine, cap_targets
 from run_final_candidate import build_candidate
+from paper_reconciled_dashboard_input import paper_ledger
 
 DASHBOARD = PROJECT / "dashboard" / "dashboard_data.json"
 REPORTS = PROJECT / "reports"
@@ -93,7 +94,7 @@ def build_history() -> pd.Series:
 
 def paper_payload() -> dict:
     snapshot = load_json(REPORTS / "paper_v13_snapshot.json", {}) or {}
-    ledger = load_json(REPORTS / "paper_v13_ledger.json", {}) or {}
+    ledger = paper_ledger(REPORTS, "v13")
     base = float(ledger.get("base_capital_brl", 10000.0))
     ledger_summary = ledger.get("summary", {})
     current = float(
