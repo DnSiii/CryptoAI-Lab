@@ -1,0 +1,34 @@
+# V99 R106 isolated Dot source-evidence checkpoint — 2026-12-24
+
+**Research only: NO promotion, NO official paper changes, NO real orders. No economic trials or holdout access.** This branch is separate from the research branch at `afbacc96ef1327dbb168817c95b197646816d54c`; no code is merged into the original research branch, main, Frozen, or paper-results.
+
+## Evidence verified in this cycle
+
+- Legacy R106 paper CI [51609514260](https://github.com/DnSiii/CryptoAI-Lab/actions/runs/51609514260) failed correctly before paper replay: the old five-track references cross the paper boundary, and F1/F3 have capped legacy operations. Source proof SHA256 `f188c4d95761c4ddf4719f4d86bfab0faa54a65f79d576f42ce3cc4f09e17089`. No candidate can make that unchanged epoch admissible.
+- Independently ran the existing durable-chain audit locally against immutable receipt branch head `c1f35043ce60462846649bfd3fca15698df068e7`: 305 paired UTC hours / 1696 observed-span hours; 1391 hours lack a pair; 40 adjacent candle continuity links pass; 11 original pairs quarantined for clock skew >25 min; 222 same-run pair claims but longest same-run claimed consecutive continuity = 1 hour (0 consecutive links). Last pair 2026-12-24T11 UTC. No missing-hour reconstruction.
+- Read the real GitHub workflow run metadata. Latest 10 scheduled invocations each for hourly source receipt, native terms and pair audit were successful, but their *actual* execution gaps were often 4–8h. On 24 Dec source ran 03:41 and 11:54Z; native terms ran 03:41 and 10:56Z; as-of pair audit ran 01:56 and 09:25Z. The separate same-run paired capture workflow had one push run (11 Nov) and no scheduled runs. Merely labeling a task hourly does not attest every hour.
+- Dot's direct cloud GET to official OKX public funding-rate-history returned 403. No evasion of provider restriction was attempted. GitHub Actions continued to use the existing lawful official public HTTPS source.
+
+| Original evidence | CI | Verified observations |
+| --- | --- | --- |
+| Public actual rates + mark snapshots + L2 quotes + clocks | [51626118098](https://github.com/DnSiii/CryptoAI-Lab/actions/runs/51626118098) **SUCCESS** | 10 tests; 5 swaps; 40 actual public-rate rows; 17 raw objects; raw-byte manifest replay. Artifact **17783379762** |
+| Original event time and adjacent 1-minute mark observations | [51626423985](https://github.com/DnSiii/CryptoAI-Lab/actions/runs/51626423985) **SUCCESS** | 6 tests; 5 latest public settled-rate events with exact adjacent closed mark candles; 7 mark/clock raw objects alongside renewed rate capture. Artifact **17783538456** |
+| Same-run one-hour all source types integrated | [51626696100](https://github.com/DnSiii/CryptoAI-Lab/actions/runs/51626696100) **SUCCESS** | 16 tests; five markets + native contract terms + 40 actual public funding-rate rows + 5 event mark minute pairs + depth quotes. End 2026-12-24T16:39:43.367394Z; latest close 16:00Z; next eligible causal boundary 18:00Z; artifact **17784492033** |
+
+Public funding history's `realizedRate` is the actual market-wide rate as documented by [OKX](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-funding-rate-history), not a particular account's cashflow. Mark candle observations are *not* guaranteed settlement bounds or exact marks. Public quotes are not fills. These captures all occurred during 16Z, so they are not counted as consecutive hours.
+
+## Immediate next invocation (strictly after 17:00Z and fresh confirmed 17Z candles)
+
+Create/update `research/v99_r106_dot_adjacent_wake.json` **on this isolated branch only**:
+
+```json
+{"previous_run_id":"51626696100","previous_artifact_id":"17784492033"}
+```
+
+The push-triggered isolated workflow `.github/workflows/v99-r106-dot-native-bundle-continuity.yml` (commit `6354f791cf59f504fa1a1e27bc3e65d5637c8e50`) checks baseline run and artifact metadata via GitHub read-only token, downloads the previous original bundle (not a fabricated fixture), captures the full new hour, and requires two distinct workflow IDs, strictly adjacent UTC capture buckets and confirmed market closes, stable original overlapping OHLCV, actual rate value overlap, and unchanged repeated event mark observations. CI retains current raw objects even when this gate rejects. Do not count same-hour repeats or gaps as consecutive; if late/blocked, retain the new verified single-hour source as the next baseline and start a new pair. Do not backfill.
+
+For further distinct-hour captures choose the matching prior **successful** immutable bundle artifact ID and edit wake JSON with the latest SHA. Each new push is an explicit source-only capture, not paper, and no modifications to main are required. The first-party HTTP data are not independently exchange signed. Even a two-hour continuity PASS does not authorize a financial epoch or transfer a Binance model to OKX.
+
+## Remaining decisions
+
+The old immutable R106 research epoch cannot be resurrected. A new native prospective epoch needs a separate, causal, predeclared accounting architecture and original fee tier, executable position/fill evidence, exact settlement mark and position-specific funding cashflow reconciliation. Fee estimates, quote snapshots and public realized rates cannot satisfy those gates. Record those concrete dependencies. R106 strategy economic hypotheses remain TRAIN-only; D1/C1/D2/D3 remain rejected, and I1 still lacks 658/661 licensed Deribit historical days. No extrapolation or shopping without user authorization. No financial claim from structural CI or source evidence alone.
