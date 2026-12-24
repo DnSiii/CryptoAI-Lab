@@ -18,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from audit_v13_order_notional_recovery import audit
+from audit_v13_order_notional_recovery import audit, git_blob_sha
 from verify_published_paper_history import verify as verify_published_prefix
 
 ENGINES = ("v13", "v14", "v15", "v16")
@@ -29,6 +29,23 @@ HISTORY_VERIFIER = "verify_published_paper_history.py"
 CONFIGS = ("candidate_v13_circuit_breaker.json", "candidate_v14_max_capture.json",
            "candidate_v15_adaptive_capture.json", "candidate_v16_experimental_balanced_relaxed.json",
            "candidate_v99_asymmetric.json")
+# Exact immutable blobs from main a078210, before any reconciliation work.
+ORIGINAL_VERIFIER_BLOBS = {
+    "verify_paper_cycle_v13.py": "22ca6fdc5b1e5b14fca4985e0b2975e7c5a5e7d1",
+    "verify_opportunity_cycle_v1.py": "b36ceb52a2e4f6c475fce2c36c06e819572de26f",
+    "verify_v14_cycle.py": "780c40258a0790170e782d5eb6ec0041af8eb81e",
+    "verify_v15_cycle.py": "f64b2ab091e96305f85cf5b5449f67f90b04f202",
+    "verify_v16_cycle.py": "c670d2bbcc8ec7d0f86f2479b54ff4ae567dab0d",
+    "verify_v99_cycle.py": "f6882041655f826e1f24f758ffb52f46718449b3",
+    "verify_published_paper_history.py": "b370f3f7cf2d9fd3a56ed0f61614cd54df6618f9"
+}
+FROZEN_CONFIG_BLOBS = {
+    "candidate_v13_circuit_breaker.json": "31acfa71cd980065e05a198d8247625ae8721f66",
+    "candidate_v14_max_capture.json": "c8a8729887cb45a7c7f7ab8442b9aa777b305f00",
+    "candidate_v15_adaptive_capture.json": "5a5e9c37982a9408e712e7de8aad24765b0eba98",
+    "candidate_v16_experimental_balanced_relaxed.json": "119afa6cae048d55523fd73980052880fa44999a",
+    "candidate_v99_asymmetric.json": "3928108ba18a0ffa501fe88887fcf2bff417170e"
+}
 DATA = [f"reports/paper_{v}_ledger.json" for v in ALL_TRACKS]
 DATA += [f"reports/paper_{v}_snapshot.json" for v in ALL_TRACKS]
 DATA += [f"state/paper_{v}_state.json" for v in (*ENGINES, "v99", "opportunity_v1")]
@@ -130,6 +147,15 @@ def stage_recovery(code: Path, baseline: Path, candidate: Path, evidence_dir: Pa
     original = {p: (candidate/p).read_bytes() for p in DATA}
     configs = {p: (code/"config"/p).read_bytes() for p in CONFIGS}
     verifier_sources = {p: (code/"scripts"/p).read_bytes() for p in (*VERIFIERS, HISTORY_VERIFIER)}
+    for p,content in verifier_sources.items():
+        if git_blob_sha(content)!=ORIGINAL_VERIFIER_BLOBS[p]:
+            raise RuntimeError(f"official verifier bytes differ from frozen source: {p}")
+    for p,content in configs.items():
+        if git_blob_sha(content)!=FROZEN_CONFIG_BLOBS[p]:
+            raise RuntimeError(f"frozen configuration differs from original: {p}")
+    cutoffs={v:json.loads(original[f"reports/paper_{v}_ledger.json"])["latest_data_timestamp"] for v in ALL_TRACKS}
+    if len(set(cutoffs.values()))!=1:
+        raise RuntimeError("candidate track cutoffs diverge")
     evidence = {v: json.loads((evidence_dir/f"{v}_publication_receipts.json").read_text()) for v in ENGINES}
     resolved = json.loads((evidence_dir/"v16_recovered_zero_receipts.json").read_text())
     coincident_proof = json.loads((evidence_dir/"rounding_coincident_scale_receipts.json").read_text())
@@ -215,6 +241,9 @@ def stage_recovery(code: Path, baseline: Path, candidate: Path, evidence_dir: Pa
         "sidecar_sha256":output_receipts,
         "official_candidate_checks_passed": verified,
         "published_history_preserved": True,
+        "unchanged_verifier_blobs": ORIGINAL_VERIFIER_BLOBS,
+        "unchanged_frozen_config_blobs": FROZEN_CONFIG_BLOBS,
+        "all_candidate_track_cutoffs": cutoffs,
         "original_v13_defect_reproduced": True,
         "complete_historical_notional_integrity": verified and unresolved_total == 0,
         "unresolved_historical_raw_count": unresolved_total,
