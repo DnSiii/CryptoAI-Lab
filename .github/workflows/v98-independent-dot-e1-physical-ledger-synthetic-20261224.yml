@@ -30,7 +30,7 @@ jobs:
       - run: |
           set -euo pipefail
           python -m unittest -v research.v98_independent.test_v98_e1_physical_fee_audit_20261224 research.v98_independent.test_v98_e1_physical_ledger_synthetic_20261224 2>&1 | tee /tmp/v98-synthetic.log
-          sed -n 's/^V98_SYNTHETIC_PHYSICAL_RECEIPTS //p' /tmp/v98-synthetic.log > /tmp/v98-physical-receipt.json
+          sed -n 's/^.*V98_SYNTHETIC_PHYSICAL_RECEIPTS //p' /tmp/v98-synthetic.log > /tmp/v98-physical-receipt.json
           python - <<'PY'
           import json
           d=json.load(open('/tmp/v98-physical-receipt.json'))
