@@ -65,7 +65,7 @@ def parse(data,kind,w):
                 if u.scheme!="https" or u.hostname!="static.okx.com" or u.username or u.password:
                     raise ValueError("nonofficial archive host")
                 filename=item["filename"];size=Decimal(item["sizeMB"])
-                if not isinstance(filename,str) or Path(filename).name!=filename or not size.is_finite() or size<=0:
+                if not isinstance(filename,str) or Path(filename).name!=filename or not size.is_finite() or size<0:
                     raise ValueError("invalid archive metadata")
                 key=(ident,m,filename)
                 if key in seen:raise ValueError("duplicate archive listing")
@@ -83,13 +83,22 @@ def main(root):
                     if rsp.status!=200 or rsp.geturl()!=url:raise ValueError("unexpected official response")
                     raw=rsp.read(1000001)
                 if not raw or len(raw)>1000000:raise ValueError("metadata response size limit")
-                result=parse(raw,kind,w)
                 (root/(name+".raw.json")).write_bytes(raw)
+                result=parse(raw,kind,w)
                 records[name]={"url":url,"requested_utc":start.isoformat(),"received_utc":datetime.now(timezone.utc).isoformat(),
                     "raw_sha256":hashlib.sha256(raw).hexdigest(),**result}
             except Exception as exc:
-                records[name]={"url":url,"requested_utc":start.isoformat(),"received_utc":datetime.now(timezone.utc).isoformat(),
-                               "status":"SOURCE_METADATA_UNAVAILABLE","error":str(exc)[:200],"files":[]}
+                record={"url":url,"requested_utc":start.isoformat(),"received_utc":datetime.now(timezone.utc).isoformat(),
+                        "status":"SOURCE_METADATA_UNAVAILABLE","error":str(exc)[:200],"files":[]}
+                if hasattr(exc,"read"):
+                    failure=exc.read(4097)
+                    if len(failure)<=4096:
+                        (root/(name+".error.raw.json")).write_bytes(failure)
+                        record["original_error_sha256"]=hashlib.sha256(failure).hexdigest()
+                        record["original_error_body"]=failure.decode(errors="replace")[:300]
+                elif (root/(name+".raw.json")).is_file():
+                    record["raw_sha256"]=hashlib.sha256((root/(name+".raw.json")).read_bytes()).hexdigest()
+                records[name]=record
             time.sleep(.55)
         allfiles=[f for name,r in records.items() if name.startswith(kind+"_") for f in r["files"]]
         for inst in ASSETS:
@@ -103,7 +112,7 @@ def main(root):
                 position_funding_cashflow_authenticated=False,economic_trials=0,validation_opened=False,holdout_accessed=False,orders_enabled=False,promotion_authorized=False)
     (root/"metadata_census.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
     print(json.dumps({"status":report["status"],"coverage":coverage,"request_status":{k:v["status"] for k,v in records.items()},
-                    "errors":{k:v.get("error",v.get("provider_message","")) for k,v in records.items() if v["status"]!="LISTING_OBSERVED_ONLY"},
+                    "errors":{k:v.get("original_error_body",v.get("error",v.get("provider_message",""))) for k,v in records.items() if v["status"]!="LISTING_OBSERVED_ONLY"},
                     "payload_downloaded":False,"economic_trials":0,"promotion_authorized":False}))
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--out",required=True,type=Path)
