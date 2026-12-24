@@ -8,3 +8,7 @@ Research-only, no economic trials, no market payload downloads, no validation/ho
 4. Full TRAIN UTC-date L2 metadata census started via commit `bb10989d97e5c6bb805f2581eabe42ec55df053c`, maximum 10-day query windows, bounded 134 requests with rate limit, exact [2021-12-09,2023-09-30] only. Explicitly separates unknown response days from known days without a listing. Inspect CI outcome, preserve raw bytes. Even a file list cannot prove complete original quote data/execution; no promotion.
 
 No paid source access, no real orders, and no changes to official research/main/paper/Frozen.
+
+## Completed full exact-day book metadata census
+
+[CI 51629637742](https://github.com/DnSiii/CryptoAI-Lab/actions/runs/51629637742) SUCCESS, artifact 17786430620. All 134 public 10-day bounded requests completed. For **each** BTC/ETH spot and swap instrument, 661/661 days had successful metadata queries, 275/661 days had listed archives, 386 confirmed no listing, zero unknown dates. First listed date 2022-12-21, latest 2023-09-30. Reported metadata sizes (MB): SPOT BTC 33325.02; SPOT ETH 27131.66; SWAP BTC 82200.44; SWAP ETH 92888.21 (aggregate 235545.33 MB). No source file payload downloaded; 400-level L2 full historical TRAIN execution evidence cannot be certified from this public listing. Do not selectively shrink TRAIN after observing coverage or call these raw quotes/actual fills. Seek independent authorized complete L2 data or retain execution provenance gate. No costs incurred, no real orders or publication.
