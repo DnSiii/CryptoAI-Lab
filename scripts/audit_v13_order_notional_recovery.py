@@ -26,7 +26,7 @@ def fail(message: str) -> None:
     raise ValueError(message)
 
 
-def audit(raw: bytes, evidence: dict) -> dict:
+def audit(raw: bytes, evidence: dict, *, known_unresolved: dict | None = None) -> dict:
     if git_blob_sha(raw) != evidence["published_ledger_blob"]:
         fail("published ledger bytes do not match the audited immutable blob")
     ledger = json.loads(raw)
@@ -65,6 +65,18 @@ def audit(raw: bytes, evidence: dict) -> dict:
         receipts[t] = r
 
     rows = []
+    unresolved = []
+    allowed = {}
+    if known_unresolved is not None:
+        if known_unresolved.get("status") != "UNRESOLVED_LEGACY_RAW_NOTIONAL_NO_FABRICATION":
+            fail("wrong unresolved evidence status")
+        if known_unresolved.get("engine") != "v16" or ledger.get("track") != "v16":
+            fail("unresolved diagnostic only applies to the explicitly pinned V16 ledger")
+        for row in known_unresolved["rows"]:
+            key = (row["timestamp"], row["symbol"])
+            if key in allowed:
+                fail("duplicate unresolved evidence")
+            allowed[key] = row
     total = 0
     for d_index, decision in enumerate(ledger["decisions"]):
         timestamp = decision["timestamp"]
@@ -76,7 +88,14 @@ def audit(raw: bytes, evidence: dict) -> dict:
                 fail("invalid historical display")
             if value is None:
                 if displayed <= 0:
-                    fail("legacy adjustment with neither positive notional nor raw proof")
+                    key = (timestamp, a["symbol"])
+                    receipt = allowed.get(key)
+                    if (receipt is None or receipt["displayed_brl"] != displayed
+                            or receipt["previous_weight"] != a["previous_weight"]
+                            or receipt["new_weight"] != a["new_weight"]):
+                        fail("legacy adjustment with neither positive notional nor raw proof")
+                    unresolved.append({"timestamp": timestamp, "symbol": a["symbol"],
+                                       "reason": "historic raw notional absent: no value inferred"})
                 continue
             raw_notional = float(value)
             if not math.isfinite(raw_notional) or raw_notional <= 0:
@@ -112,9 +131,13 @@ def audit(raw: bytes, evidence: dict) -> dict:
         fail("unexpected adjustment count")
     if len(rows) != evidence["expected_mismatches"] or set(r["timestamp"] for r in rows) != set(receipts):
         fail("incomplete/not exact mismatch coverage")
+    if {(r["timestamp"], r["symbol"]) for r in unresolved} != set(allowed):
+        fail("unresolved historical evidence coverage changed")
     display_changes = [r for r in rows if r["old"]["order_value_brl"] != r["candidate"]["order_value_brl"]]
     return {
-        "status": "AUDITED_CANDIDATE_ONLY_NOT_PUBLISHED",
+        "status": ("INCOMPLETE_CANDIDATE_UNRESOLVED_LEGACY_RAW_NOT_PUBLISHED" if unresolved else
+                   "AUDITED_CANDIDATE_ONLY_NOT_PUBLISHED"),
+        "unresolved_legacy_raw": unresolved,
         "scope": "historical order notional fields only; P&L and equity unchanged",
         "published_ledger_blob": evidence["published_ledger_blob"],
         "published_through": evidence["published_through"],
