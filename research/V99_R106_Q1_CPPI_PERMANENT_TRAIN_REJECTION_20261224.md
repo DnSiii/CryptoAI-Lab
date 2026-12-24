@@ -28,3 +28,7 @@ Seven of nine numerical gates fail: positive return, >=4/5 positive folds, worst
 
 ## Next research gate
 A defensible new hypothesis needs a genuinely distinct independently sourced mechanism, not a new price threshold grid or an alteration to Q1. Secure original historical native execution, market depth/fee/margin/funding provenance before any promotion. I1 remains data/licensing blocked. Continue independent prospective public-source continuity in separate source-diagnostic branch. The validation/holdout remain sealed; no official paper/frozen/main/V98 modification.
+
+### Read-only original Q1 failure attribution
+
+[CI 51630339212](https://github.com/DnSiii/CryptoAI-Lab/actions/runs/51630339212) SUCCESS (artifact 17785109823) downloaded the original Q1 artifact 17785259146 and reconciled all 15,864 hourly rows per cost scenario; no additional economic trial, threshold selection or data access. Severe simulated ROI -17.5009% decomposes into mark-to-market effect -16.7376% initial capital and execution debit 0.7634%; supersevere -17.7767% = mark effect -16.0230% and execution debit 1.7536%. Mean daily target risk exposure only 8.6918% severe / 8.2122% supersevere, maximum 59.7223%, minimum 0.55% / 0.45%. The mechanism largely de-risked as its cushion deteriorated, but remained negative and failed growth requirements; the core failure was not merely costs. No posthoc parameter rescue. Rejection remains permanent.
