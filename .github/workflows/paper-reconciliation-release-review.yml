@@ -1,0 +1,83 @@
+name: Fresh reconciled release bundle review only
+
+on:
+  push:
+    branches: [fix/paper-reconciled-release-ready-dot-20261224]
+    paths: [".github/workflows/paper-reconciliation-release-review.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  review:
+    name: Fresh gate, sidecar renderer, dashboard activation and rollback simulation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out isolated release change set
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check out exact original proof archive
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: b4c8a6d49bef5d40ffdadf6975fdc9b76e14c03a
+          path: archived-proof
+          persist-credentials: false
+      - name: Check out observed current official paper head without write credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 4c4034b88e5ec4d612377f2e10fb9571e287823d
+          path: official-before
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Install official verifier dependency
+        run: python -m pip install pandas==2.2.3
+      - name: Read latest completed retry artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17783538511/zip" > "$RUNNER_TEMP/release-input.zip"
+          python - <<'PY'
+          import os,stat,zipfile
+          from pathlib import Path,PurePosixPath
+          root=Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(root/"release-input.zip") as z:
+              infos=z.infolist()
+              assert sum(i.file_size for i in infos)<100*1024*1024
+              for i in infos:
+                  p=PurePosixPath(i.filename)
+                  assert not(p.is_absolute() or ".." in p.parts or stat.S_ISLNK(i.external_attr>>16))
+              z.extractall(root/"release-candidate-input")
+          PY
+      - name: Repeat adversarial proof and strict fresh candidate gate; independent sidecar render into separate review tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/test_paper_reconciled_candidate.py --baseline archived-proof --evidence research/paper_reconciliation_20261224
+          python scripts/build_paper_reconciliation_release_bundle.py \
+            --code-root . --proof-baseline-root archived-proof --official-root official-before \
+            --candidate-root "$RUNNER_TEMP/release-candidate-input" --evidence-root research/paper_reconciliation_20261224 \
+            --output "$RUNNER_TEMP/release-review" --expected-official-head 4c4034b88e5ec4d612377f2e10fb9571e287823d \
+            --source-run 51625147094 --source-artifact 17783538511
+      - name: Test simulated dashboard activation and suspended rollback with no real pointer or heartbeat write
+        run: python scripts/test_paper_reconciliation_release_bundle.py "$RUNNER_TEMP/release-review"
+      - name: Browser ledger reader tests and code syntax checks
+        run: |
+          node --check dashboard/paper_classic.js
+          node tests/test_reconciled_dashboard_reader.js
+          python -m py_compile scripts/build_cryptoai_dashboard.py scripts/build_performer_dashboard.py scripts/augment_dashboard_v13.py
+      - name: Verify both original checkouts unchanged
+        run: git -C archived-proof diff --exit-code && git -C official-before diff --exit-code
+      - name: Retain review-only release bundle (no publishing)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: REVIEW-ONLY-fresh-reconciled-release-${{ github.run_id }}
+          path: ${{ runner.temp }}/release-review/
+          retention-days: 30
+          if-no-files-found: error
