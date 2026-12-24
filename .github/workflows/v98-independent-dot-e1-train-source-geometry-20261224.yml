@@ -1,0 +1,65 @@
+name: V98 Authentic TRAIN Source Geometry and Exact-Mark Fail Closed
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths:
+      - '.github/workflows/v98-independent-dot-e1-train-source-geometry-20261224.yml'
+      - 'research/v98_independent/v98_e1_train_mark_trade_geometry_source_only_20261224.py'
+      - 'research/v98_independent/v98_e1_train_mark_trade_geometry_oracle_20261224.py'
+      - 'research/v98_independent/test_v98_e1_train_mark_trade_geometry_source_only_20261224.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source-only:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: research/v98_independent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:research/v98_independent/e1_integrated_physical_interval_engineering_prereg_20261224.md)" = 26321ae67c9585aa7041442634779e44229209c6
+          python -m unittest -v research.v98_independent.test_v98_e1_train_mark_trade_geometry_source_only_20261224
+      - name: Authenticate and unpack only two pinned TRAIN source artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os,subprocess,zipfile,io
+          from pathlib import Path
+          repo=os.environ['GH_REPO'];root=Path('/tmp/v98_independent/train-geometry');root.mkdir(parents=True)
+          def api(p):return subprocess.check_output(['gh','api',f'repos/{repo}/{p}'])
+          pins=[('trade',51626430118,17784384588,'d6519eb41d1942eadfdb4b7e206b8a86aed112978056f27b38f0de15ca73e1a7','23ba0c4d3278e2c2997d7fe03c34b5f71b6c2bbd'),
+                ('mark',51634506991,17788215875,'80e61919be3a04950d382d4d16994d390401b21f25e81b4b87c86a781900e1e5','ea30229966d7e19d8e5edc5eb6fc0ccf41be1bf9')]
+          for name,rid,aid,h,head in pins:
+              run=json.loads(api(f'actions/runs/{rid}'));assert run['conclusion']=='success' and run['head_sha']==head
+              m=json.loads(api(f'actions/artifacts/{aid}'));assert m['workflow_run']['id']==rid and m['expired'] is False and m['digest']=='sha256:'+h
+              raw=api(f'actions/artifacts/{aid}/zip');assert hashlib.sha256(raw).hexdigest()==h
+              dest=root/name;dest.mkdir()
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  assert all((dest/x.filename).resolve().is_relative_to(dest.resolve()) for x in z.infolist());z.extractall(dest)
+          p=list((root/'trade').rglob('source_manifest.json'));f=list((root/'trade').rglob('funding_manifest.json'));m=list((root/'mark').rglob('source-receipt.json'));assert len(p)==len(f)==len(m)==1
+          (root/'paths.env').write_text(f'PRICES={p[0].parent}\nMANIFEST={p[0]}\nFUNDING={f[0].parent}\nMARK={m[0].parent}\n')
+          PY
+          cat /tmp/v98_independent/train-geometry/paths.env >> "$GITHUB_ENV"
+      - name: Actual TRAIN source geometry only; no strategy, fills or cashflow
+        run: python -m research.v98_independent.v98_e1_train_mark_trade_geometry_source_only_20261224 --prices "$PRICES" --manifest "$MANIFEST" --funding "$FUNDING" --mark "$MARK" --out /tmp/v98_independent/train-geometry/primary.json
+      - name: Independent source geometry numeric and identity reconciliation
+        run: python -m research.v98_independent.v98_e1_train_mark_trade_geometry_oracle_20261224 --prices "$PRICES" --manifest "$MANIFEST" --funding "$FUNDING" --mark "$MARK" --receipt /tmp/v98_independent/train-geometry/primary.json --out /tmp/v98_independent/train-geometry/independent.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-train-geometry-only-no-execution
+          path: |
+            /tmp/v98_independent/train-geometry/primary.json
+            /tmp/v98_independent/train-geometry/independent.json
+          retention-days: 90
