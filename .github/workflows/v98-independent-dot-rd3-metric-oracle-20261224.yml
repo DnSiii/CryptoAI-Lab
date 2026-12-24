@@ -1,0 +1,59 @@
+name: V98 Independent RD3 Complete Artifact Metric Oracle
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths:
+      - '.github/workflows/v98-independent-dot-rd3-metric-oracle-20261224.yml'
+      - 'research/v98_independent/v98_rd3_artifact_metric_oracle_20261224.py'
+      - 'research/v98_independent/test_v98_rd3_artifact_metric_oracle_20261224.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ledger-only:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: research/v98_independent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest -v research.v98_independent.test_v98_rd3_artifact_metric_oracle_20261224
+      - name: Verify and unpack exact frozen RD3 TRAIN ledger artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os,subprocess,zipfile
+          from pathlib import Path
+          repo=os.environ['GH_REPO'];root=Path('/tmp/v98_independent/rd3-metric');root.mkdir(parents=True)
+          def api(path):return subprocess.check_output(['gh','api',f'repos/{repo}/{path}'])
+          run=json.loads(api('actions/runs/51631612664'))
+          assert run['conclusion']=='success' and run['head_sha']=='9cf7539eb9ef8571695c05adc48538b7b93f95ae'
+          aid=17785869065;h='dd0ef2694bf3491146a80eb10a7bd6f0f590117a12114dd262d1e7c37c61aaf7'
+          m=json.loads(api(f'actions/artifacts/{aid}'))
+          assert m['expired'] is False and m['workflow_run']['id']==51631612664 and m['digest']=='sha256:'+h
+          raw=api(f'actions/artifacts/{aid}/zip');assert hashlib.sha256(raw).hexdigest()==h
+          a=root/'ledger.zip';a.write_bytes(raw)
+          with zipfile.ZipFile(a) as z:
+              assert all((root/x.filename).resolve().is_relative_to(root.resolve()) for x in z.infolist())
+              z.extractall(root)
+          report=list(root.rglob('rd3-training.json'));assert len(report)==1
+          print('RD3_ARTIFACT_EXACT_DIGEST',h)
+          (root/'paths.env').write_text(f'RD3_ROOT={report[0].parent}\n')
+          PY
+          cat /tmp/v98_independent/rd3-metric/paths.env >> "$GITHUB_ENV"
+      - name: Independently recalculate every overall and folded metric and rejection
+        run: python -m research.v98_independent.v98_rd3_artifact_metric_oracle_20261224 --root "$RD3_ROOT" --output /tmp/v98_independent/rd3-metric/verified.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-rd3-independent-metric-verification-${{ github.run_id }}
+          path: /tmp/v98_independent/rd3-metric/verified.json
+          retention-days: 90
