@@ -25,6 +25,7 @@ def decimal_replay(initial,events,scale):
     with localcontext() as ctx:
         ctx.prec=60
         eq=D(initial["equity"]);peak=D(initial["peak"]);p0=vec(initial["prices"]);q=vec(initial["units"]);queued=vec(initial["pending"]);idx=initial["index"];rows=[]
+        def cv(v):return {a:num(v[a]) for a in A}
         for ev in events:
             if ev["scope"]!=SCOPE or ev["index"]!=idx+1:raise ValueError("ORACLE_SCOPE")
             i=ev["index"];p=vec(ev["open"])
@@ -56,7 +57,6 @@ def decimal_replay(initial,events,scale):
             if rb["hard_breach"]:flags.append("PREMARK_HARD_CAP")
             if ra["hard_breach"]:flags.append("POSTFILL_HARD_CAP")
             if dd>D(".35"):flags.append("OBSERVED_DRAWDOWN")
-            def cv(v):return {a:num(v[a]) for a in A}
             row={"scope":SCOPE,"index":i,"scale":scale,"kind":kind,"prior_equity":num(eq),"prior_units":cv(q),"open":cv(p),
                  "price_pnl":cv(pnl),"funding_cash":cv(carry),"market_pnl":num(sum(pnl.values())),"funding_total":num(sum(carry.values())),
                  "pre_equity":num(pre),"pre_weights":cv(w0),"pre_risk":rb,"fill_units":cv(fills),"fill_notional":cv(trade),"fee":num(fee),
