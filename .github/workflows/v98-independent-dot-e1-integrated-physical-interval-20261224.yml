@@ -1,0 +1,63 @@
+name: V98 Integrated Physical Interval Synthetic Engineering Oracle
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths:
+      - '.github/workflows/v98-independent-dot-e1-integrated-physical-interval-20261224.yml'
+      - 'research/v98_independent/v98_e1_integrated_interval_physical_synthetic_20261224.py'
+      - 'research/v98_independent/v98_e1_integrated_interval_decimal_oracle_20261224.py'
+      - 'research/v98_independent/test_v98_e1_integrated_interval_physical_synthetic_20261224.py'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      matrix:
+        os: [ubuntu-22.04,ubuntu-24.04]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: research/v98_independent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Exact contract and synthetic signed-unit interval tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:research/v98_independent/e1_integrated_physical_interval_engineering_prereg_20261224.md)" = 26321ae67c9585aa7041442634779e44229209c6
+          python -m unittest -v research.v98_independent.test_v98_e1_integrated_interval_physical_synthetic_20261224 2>&1 | tee /tmp/v98-integrated.log
+          sed -n 's/^.*V98_INTEGRATED_SYNTHETIC_RECEIPTS //p' /tmp/v98-integrated.log >/tmp/v98-integrated-receipts.json
+          python - <<'PY'
+          import json
+          d=json.load(open('/tmp/v98-integrated-receipts.json'))
+          assert set(d)=={f'{i}x_{s}' for i in (1,2,4,8,12) for s in ('LOWER','UPPER')}
+          assert all(x['rows']==150 and x['terminal_mark_checked'] and len(x['ledger_sha256'])==64 for x in d.values())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-integrated-${{ matrix.os }}
+          path: /tmp/v98-integrated-receipts.json
+  reconcile:
+    needs: synthetic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: v98-integrated-*
+          path: /tmp/v98-integrated
+      - run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=list(Path('/tmp/v98-integrated').rglob('v98-integrated-receipts.json'));assert len(p)==2
+          a,b=[json.loads(x.read_bytes()) for x in p];assert a==b
+          print('V98_INTEGRATED_CROSS_OS_EXACT_DIGESTS',json.dumps(a,sort_keys=True))
+          print('SYNTHETIC_ONLY_NO_MARKET_SOURCE_NO_HISTORICAL_PNL_NO_HOLDOUT_NO_PROMOTION')
+          PY
