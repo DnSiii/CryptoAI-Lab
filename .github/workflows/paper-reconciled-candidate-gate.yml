@@ -1,0 +1,142 @@
+name: Full reconciled paper candidate gate (not publication)
+
+on:
+  push:
+    branches: [fix/paper-reconciled-candidate-dot-20261224]
+    paths: [".github/workflows/paper-reconciled-candidate-gate.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  candidate-gate:
+    name: Independent raw proof, original six verifiers, canonical continuation, sidecars
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out isolated candidate code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check out exact official archive as immutable input
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: b4c8a6d49bef5d40ffdadf6975fdc9b76e14c03a
+          path: archived-paper
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Install verifier dependency
+        run: python -m pip install pandas==2.2.3
+      - name: Adversarial tests including default missing-raw rejection
+        run: python scripts/test_paper_reconciled_candidate.py --baseline archived-paper --evidence research/paper_reconciliation_20261224
+      - name: Archived fixture must verify but cannot be a fresh candidate gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/stage_paper_recovery_projection.py \
+            --code-root . --baseline-root archived-paper --candidate-root archived-paper \
+            --evidence-root research/paper_reconciliation_20261224 --expect-verified-archive \
+            > "$RUNNER_TEMP/reconciled-archive-result.json"
+          cat "$RUNNER_TEMP/reconciled-archive-result.json"
+          rc=0
+          python scripts/stage_paper_recovery_projection.py \
+            --code-root . --baseline-root archived-paper --candidate-root archived-paper \
+            --evidence-root research/paper_reconciliation_20261224 \
+            >/dev/null || rc=$?
+          test "$rc" -eq 2
+      - name: Download exact latest completed failed-run audit artifact (read only)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17783533027/zip" > "$RUNNER_TEMP/reconciled-input.zip"
+          python - <<'PY'
+          import os, stat, zipfile
+          from pathlib import Path, PurePosixPath
+          root=Path(os.environ["RUNNER_TEMP"])
+          dest=root/"reconciled-candidate-input"
+          with zipfile.ZipFile(root/"reconciled-input.zip") as z:
+              infos=z.infolist()
+              assert sum(i.file_size for i in infos)<100*1024*1024
+              for i in infos:
+                  p=PurePosixPath(i.filename);mode=i.external_attr>>16
+                  assert not (p.is_absolute() or ".." in p.parts or stat.S_ISLNK(mode))
+              z.extractall(dest)
+          print("Exact failed-run 51623393931 artifact 17783533027 members:",len(infos))
+          PY
+      - name: Prove all 8 canonical original prefixes and artifact baseline exact
+        shell: bash
+        run: |
+          PYTHONPATH=scripts python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from stage_paper_recovery_projection import ALL_TRACKS
+          from verify_published_paper_history import verify
+          root=Path(os.environ["RUNNER_TEMP"])/"reconciled-candidate-input"
+          for track in ALL_TRACKS:
+              name=f"paper_{track}_ledger.json"
+              official=(Path("archived-paper")/"reports"/name).read_bytes()
+              embedded=(root/"reports/published_baseline"/name).read_bytes()
+              candidate=(root/"reports"/name).read_bytes()
+              assert official==embedded, f"embedded baseline differs: {track}"
+              old,new=json.loads(official),json.loads(candidate)
+              verify(old,new)
+              print(track,"immutable baseline SHA256",hashlib.sha256(official).hexdigest(),
+                    "candidate cutoff",new["latest_data_timestamp"],
+                    "append decisions",len(new.get("decisions",[]))-len(old.get("decisions",[])))
+          PY
+      - name: Full strict candidate gate (zero unresolved); materialize separate review sidecars
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/stage_paper_recovery_projection.py \
+            --code-root . --baseline-root archived-paper --candidate-root "$RUNNER_TEMP/reconciled-candidate-input" \
+            --evidence-root research/paper_reconciliation_20261224 --sidecar-output "$RUNNER_TEMP/reconciled-sidecars" \
+            > "$RUNNER_TEMP/reconciled-candidate-gate.json"
+          cat "$RUNNER_TEMP/reconciled-candidate-gate.json"
+          python -c 'import json,os; r=json.load(open(os.environ["RUNNER_TEMP"]+"/reconciled-candidate-gate.json")); assert r["candidate_gate_passed"] and r["official_candidate_checks_passed"] and r["published_history_preserved"] and r["complete_historical_notional_integrity"] and r["unresolved_historical_raw_count"]==0 and r["historical_patch_rows"]==2006 and not r["archived_only"]'
+      - name: Verify separate manifest, sidecar count and recovered raw patches independently
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib,json,os,collections
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"reconciled-sidecars"
+          m=json.loads((root/"manifest.json").read_text())
+          assert m["status"]=="CANDIDATE_SIDECARS_ONLY_NOT_PUBLISHED" and m["patch_rows"]==2006
+          kinds=collections.Counter();raws={}
+          for name,h in m["sidecar_sha256"].items():
+              body=(root/name).read_bytes();assert hashlib.sha256(body).hexdigest()==h
+              s=json.loads(body);assert s["unresolved_legacy_raw"]==[]
+              for row in s["proposed_adjustment_sidecar"]:
+                  assert set(row["candidate"])=={"order_value_brl","order_value_brl_unrounded"}
+                  assert set(row["old"])|set(row["old_missing_fields"])==set(row["candidate"])
+                  kinds[row["patch_kind"]]+=1
+                  if row["patch_kind"]=="REPEATED_EXACT_LEGACY_RAW_REPLAY":
+                      assert row["old_missing_fields"]==["order_value_brl_unrounded"]
+                      assert row["candidate"]["order_value_brl"]==0
+                      raws[(row["timestamp"],row["symbol"])]=row["candidate"]["order_value_brl_unrounded"]
+          explicit=json.loads(Path("research/paper_reconciliation_20261224/v16_three_recovered_raw_sidecar.json").read_text())
+          assert raws=={(r["timestamp"],r["symbol"]):r["candidate"]["order_value_brl_unrounded"] for r in explicit["changes"]}
+          assert kinds=={"VISIBLE_LEGACY_SCALE_MISMATCH":1969,"ROUNDING_COINCIDENT_LEGACY_SCALE":34,"REPEATED_EXACT_LEGACY_RAW_REPLAY":3}
+          assert len(m["canonical_candidate_ledger_sha256"])==8
+          print("All sidecar hashes and patch scope verified",json.dumps(kinds,sort_keys=True))
+          print("Sidecar manifest:",json.dumps(m,sort_keys=True))
+          PY
+      - name: Confirm canonical archive and official code unchanged
+        run: git -C archived-paper diff --exit-code
+      - name: Retain isolated review artifacts, no official publishing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: REVIEW-ONLY-reconciled-paper-sidecars-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/reconciled-sidecars/
+            ${{ runner.temp }}/reconciled-candidate-gate.json
+            ${{ runner.temp }}/reconciled-archive-result.json
+          retention-days: 30
+          if-no-files-found: error
