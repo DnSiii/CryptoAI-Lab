@@ -1,0 +1,26 @@
+name: V98 Independent Opening Metadata Firewall
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths:
+      - '.github/workflows/v98-independent-dot-c27-binding-20261224.yml'
+      - 'research/v98_independent/v98_c27_prewindow_state_binding_20261224.py'
+      - 'research/v98_independent/test_v98_c27_prewindow_binding_20261224.py'
+permissions:
+  contents: read
+jobs:
+  metadata-only:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: research/v98_independent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Synthetic metadata clock and source hash firewall, no future data
+        run: python -m unittest -v research.v98_independent.test_v98_c27_prewindow_binding_20261224
