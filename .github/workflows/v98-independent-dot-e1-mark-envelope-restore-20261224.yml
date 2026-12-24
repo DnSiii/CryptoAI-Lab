@@ -1,0 +1,67 @@
+name: V98 Restore Official TRAIN Mark Candle Envelope Source Only
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths:
+      - '.github/workflows/v98-independent-dot-e1-mark-envelope-restore-20261224.yml'
+      - 'research/v98_independent/v98_e1_mark_envelope_restore_20261224.py'
+      - 'research/v98_independent/v98_e1_mark_envelope_restore_oracle_20261224.py'
+      - 'research/v98_independent/test_v98_e1_mark_envelope_restore_20261224.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source-only:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: research/v98_independent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify precommitted source-only contract and synthetic negative controls
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:research/v98_independent/e1_mark_envelope_restore_source_prereg_20261224.md)" = 479c754887274cec593cf879f8847d76ccf8ec68
+          python -m unittest -v research.v98_independent.test_v98_e1_mark_envelope_restore_20261224
+      - name: Download exact recovered TRAIN-only Clean4 artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os,subprocess,zipfile
+          from pathlib import Path
+          repo=os.environ['GH_REPO'];root=Path('/tmp/v98_independent/mark-restore-input');root.mkdir(parents=True)
+          def api(path):return subprocess.check_output(['gh','api',f'repos/{repo}/{path}'])
+          run=json.loads(api('actions/runs/51626430118'))
+          assert run['conclusion']=='success' and run['head_sha']=='23ba0c4d3278e2c2997d7fe03c34b5f71b6c2bbd'
+          aid=17784384588;digest='d6519eb41d1942eadfdb4b7e206b8a86aed112978056f27b38f0de15ca73e1a7'
+          meta=json.loads(api(f'actions/artifacts/{aid}'))
+          assert meta['expired'] is False and meta['workflow_run']['id']==51626430118 and meta['digest']=='sha256:'+digest
+          raw=api(f'actions/artifacts/{aid}/zip')
+          assert hashlib.sha256(raw).hexdigest()==digest
+          archive=root/'source.zip';archive.write_bytes(raw)
+          with zipfile.ZipFile(archive) as z:
+              assert all((root/item.filename).resolve().is_relative_to(root.resolve()) for item in z.infolist())
+              z.extractall(root)
+          p=list(root.rglob('source_manifest.json'));f=list(root.rglob('funding_manifest.json'))
+          assert len(p)==len(f)==1
+          (root/'paths.env').write_text(f'PRICES={p[0].parent}\nMANIFEST={p[0]}\nFUNDING={f[0].parent}\n')
+          PY
+          cat /tmp/v98_independent/mark-restore-input/paths.env >> "$GITHUB_ENV"
+      - name: Restore only 2022-12 to 2025-12 official public mark candles
+        run: python -m research.v98_independent.v98_e1_mark_envelope_restore_20261224 --root /tmp/v98_independent/mark-envelope-out --prices "$PRICES" --manifest "$MANIFEST" --funding "$FUNDING"
+      - name: Offline independent raw archive and native-rate reconciliation
+        run: python -m research.v98_independent.v98_e1_mark_envelope_restore_oracle_20261224 --root /tmp/v98_independent/mark-envelope-out --funding "$FUNDING"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-exact-public-mark-candle-envelope-source-only
+          path: /tmp/v98_independent/mark-envelope-out/
+          retention-days: 90
