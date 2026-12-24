@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from paper_once_v15 import build_v15
 from paper_once_v16 import build_v16
 from paper_once_v99 import build_v99
 from run_final_candidate import build_candidate
+from paper_reconciled_dashboard_input import paper_ledger, reconciliation_metadata
 
 DASHBOARD = PROJECT / "dashboard"
 REPORTS = PROJECT / "reports"
@@ -189,7 +191,7 @@ def build_v14_history():
 def paper_payload(engine: str) -> dict:
     meta = ENGINE_META[engine]
     snapshot = load_json(REPORTS / f"paper_{engine}_snapshot.json", {}) or {}
-    ledger = load_json(REPORTS / f"paper_{engine}_ledger.json", {}) or {}
+    ledger = paper_ledger(REPORTS, engine)
     base = float(ledger.get("base_capital_brl", 10000.0))
     ledger_summary = ledger.get("summary", {})
     current = float(
@@ -303,6 +305,7 @@ def main() -> None:
 
     papers = {engine: paper_payload(engine) for engine in ENGINE_META}
     runtime = load_json(REPORTS / "paper_runtime_status.json", {}) or {}
+    runtime["reconciliation"] = reconciliation_metadata(REPORTS, os.environ.get("PAPER_RESULTS_SOURCE_COMMIT"))
     all_times = [
         pd.Timestamp(point["time"])
         for item in backtest.values()
