@@ -1,0 +1,77 @@
+name: V98 Independent E1 RD3 First Frozen Training Evaluation
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths:
+      - '.github/workflows/v98-independent-dot-e1-rd3-train-20261224.yml'
+      - 'research/v98_independent/v98_e1_rd3_train_20261224.py'
+      - 'research/v98_independent/test_v98_e1_rd3_train_20261224.py'
+      - 'research/v98_independent/v98_e1_rd3_strategy_oracle_20261224.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  training-only:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: research/v98_independent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Ensure exact preregistration and synthetic causality tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:research/v98_independent/e1_rd3_cppi_asymmetric_capture_prereg_20261224.md)" = 678ec68980d1857b388ccf12bc40601d4d1f21ae
+          python -m unittest -v research.v98_independent.test_v98_e1_rd3_train_20261224
+      - name: Download exact recovered TRAIN-only Clean4 artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os,subprocess,zipfile
+          from pathlib import Path
+          repo=os.environ['GH_REPO'];root=Path('/tmp/v98_independent/rd3-source');root.mkdir(parents=True)
+          def api(path):return subprocess.check_output(['gh','api',f'repos/{repo}/{path}'])
+          run=json.loads(api('actions/runs/51626430118'))
+          assert run['conclusion']=='success' and run['head_sha']=='23ba0c4d3278e2c2997d7fe03c34b5f71b6c2bbd'
+          aid=17784384588;digest='d6519eb41d1942eadfdb4b7e206b8a86aed112978056f27b38f0de15ca73e1a7'
+          meta=json.loads(api(f'actions/artifacts/{aid}'))
+          assert meta['expired'] is False and meta['workflow_run']['id']==51626430118 and meta['digest']=='sha256:'+digest
+          raw=api(f'actions/artifacts/{aid}/zip')
+          assert hashlib.sha256(raw).hexdigest()==digest
+          archive=root/'source.zip';archive.write_bytes(raw)
+          with zipfile.ZipFile(archive) as z:
+              assert all((root/item.filename).resolve().is_relative_to(root.resolve()) for item in z.infolist())
+              z.extractall(root)
+          p=list(root.rglob('source_manifest.json'));f=list(root.rglob('funding_manifest.json'))
+          assert len(p)==len(f)==1
+          (root/'paths.env').write_text(f'PRICES={p[0].parent}\nMANIFEST={p[0]}\nFUNDING={f[0].parent}\n')
+          PY
+          cat /tmp/v98_independent/rd3-source/paths.env >> "$GITHUB_ENV"
+      - name: First immutable RD3 all-five-cost replay and independent strategy plus ledger reconciliation
+        run: python -m research.v98_independent.v98_e1_rd3_train_20261224 --prices "$PRICES" --manifest "$MANIFEST" --funding "$FUNDING" --output /tmp/v98_independent/rd3-out/rd3-training.json
+      - name: Assert disposition, no validation or promotion
+        run: |
+          python - <<'PY'
+          import json
+          d=json.load(open('/tmp/v98_independent/rd3-out/rd3-training.json'))
+          assert set(d['metrics']['overall'])=={'1x','2x','4x','8x','12x'}
+          assert d['holdout_accessed'] is False and d['promotion_eligible'] is False
+          assert set(d['independent_oracle_receipts'])=={'1x','2x','4x','8x','12x'}
+          assert all(x['hours']==26304 and x['strategic_ticks_independently_checked']==1096 and x['native_settlement_terms_checked']==13152 for x in d['independent_oracle_receipts'].values())
+          assert d['decision'] in {'PASS_TRAINING_GATE_ONLY_NOT_VALIDATION','REJECT_RD3_TRAINING_NO_RESCUE'}
+          print('RD3_FIRST_FROZEN_TRAINING_DISPOSITION',d['decision'],d['gate_evidence'])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-e1-rd3-first-training-${{ github.run_id }}
+          path: /tmp/v98_independent/rd3-out/
+          retention-days: 90
