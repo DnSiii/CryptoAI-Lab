@@ -32,7 +32,8 @@ def reduction_queue(w):
     # Fixed synthetic engineering buffer, not candidate parameters.
     clipped={a:math.copysign(min(abs(w[a]),.30),w[a]) for a in A};g=math.fsum(abs(v) for v in clipped.values())
     if g>.85:clipped={a:v*.85/g for a,v in clipped.items()}
-    return {a:0. if abs(w[a])<1e-15 else max(0.,min(1.,1-abs(clipped[a]/w[a]))) for a in A}
+    q={a:0. if abs(w[a])<1e-15 else max(0.,min(1.,1-abs(clipped[a]/w[a]))) for a in A}
+    return {a:0. if v<1e-12 else v for a,v in q.items()}
 def step(state,event,scale):
     if event.get("scope")!=SCOPED or event.get("index")!=state["index"]+1 or scale not in COSTS:raise ValueError("SYNTHETIC_SCOPE_OR_CLOCK")
     i=event["index"];price=positive(event["open"]);prior=positive(state["prices"]);q0=vector(state["units"])
