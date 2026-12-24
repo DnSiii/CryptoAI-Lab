@@ -8,7 +8,7 @@ class PReregTests(unittest.TestCase):
             price=100.
             for t in range(200):
                 if kind=="stress":change=-.002
-                elif kind=="recovery":change=-.003 if t<105 else .004
+                elif kind=="recovery":change=-.003 if t<105 else .005
                 else:change=(.003 if t%2 else -.002)+(j-1.5)*.0001
                 price*=1+change;b[a].append((price,price,price,price))
         return b
