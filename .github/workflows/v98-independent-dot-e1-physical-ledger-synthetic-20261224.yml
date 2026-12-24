@@ -7,6 +7,9 @@ on:
       - 'research/v98_independent/v98_e1_physical_ledger_synthetic_20261224.py'
       - 'research/v98_independent/v98_e1_physical_ledger_decimal_oracle_20261224.py'
       - 'research/v98_independent/test_v98_e1_physical_ledger_synthetic_20261224.py'
+      - 'research/v98_independent/v98_e1_distinct_mark_fill_synthetic_20261224.py'
+      - 'research/v98_independent/v98_e1_distinct_mark_fill_decimal_oracle_20261224.py'
+      - 'research/v98_independent/test_v98_e1_distinct_mark_fill_synthetic_20261224.py'
 permissions:
   contents: read
 jobs:
@@ -29,7 +32,7 @@ jobs:
           python-version: '3.11'
       - run: |
           set -euo pipefail
-          python -m unittest -v research.v98_independent.test_v98_e1_physical_fee_audit_20261224 research.v98_independent.test_v98_e1_physical_ledger_synthetic_20261224 2>&1 | tee /tmp/v98-synthetic.log
+          python -m unittest -v research.v98_independent.test_v98_e1_physical_fee_audit_20261224 research.v98_independent.test_v98_e1_physical_ledger_synthetic_20261224 research.v98_independent.test_v98_e1_distinct_mark_fill_synthetic_20261224 2>&1 | tee /tmp/v98-synthetic.log
           sed -n 's/^.*V98_SYNTHETIC_PHYSICAL_RECEIPTS //p' /tmp/v98-synthetic.log > /tmp/v98-physical-receipt.json
           python - <<'PY'
           import json
