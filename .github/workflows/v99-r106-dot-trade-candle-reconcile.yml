@@ -1,0 +1,43 @@
+name: V99 R106 DOT independent original trade tape candle reconciliation
+on:
+  push:
+    branches: [research/v99-r106-dot-l2-trade-cross-source-20261224]
+    paths: ['.github/workflows/v99-r106-dot-trade-candle-reconcile.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  source-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify original independent artifact metadata
+        run: |
+          python - <<'PY'
+          import json,os,urllib.request
+          base='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/artifacts/'
+          for artifact,run,digest in ((17787985493,51632936125,'sha256:9d7b87e5dfd31c91e1a50aec74b4509d467ee50715b93f8148f43a78f9a05f6f'),(12530930011,40019588739,'sha256:b5451e0bcacb0f38433589c61a9ce7db1c4fae7cad667c5ffeb1c383ba747204')):
+              q=urllib.request.Request(base+str(artifact),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(q,timeout=20) as r:a=json.load(r)
+              assert a['workflow_run']['id']==run and a['expired'] is False and a['digest']==digest
+          PY
+          gh run download 51632936125 --repo "$GITHUB_REPOSITORY" --name v99-r106-dot-trade-tape-l2-day-51632936125 --dir research_evidence/original_trade_tape
+          gh run download 40019588739 --repo "$GITHUB_REPOSITORY" --name d1-train-four-leg-backfill-40019588739 --dir research_evidence/original_train_candles
+      - name: Independently parse exact source trades and reconcile raw confirmed candles
+        run: python -m research.verification.independent_v99_r106_dot_trade_tape_candle_reconcile research_evidence/original_trade_tape research_evidence/original_train_candles research_evidence/trade_candle_reconcile
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v99-r106-dot-trade-candle-reconciliation-${{ github.run_id }}
+          path: research_evidence/trade_candle_reconcile
+          retention-days: 90
+          if-no-files-found: warn
