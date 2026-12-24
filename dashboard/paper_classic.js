@@ -1,6 +1,8 @@
 /* Classic CryptoAI Paper view. Uses the same official paper snapshot already
    loaded by app_v2.js and lazily reads published ledgers for Operações simples. */
-const PC_LEDGER_BASE="https://raw.githubusercontent.com/DnSiii/CryptoAI-Lab/paper-results/reports/";
+const PC_REPO_RAW="https://raw.githubusercontent.com/DnSiii/CryptoAI-Lab/";
+const PC_LEDGER_BASE=PC_REPO_RAW+"paper-results/reports/";
+const PC_ACTIVE_POINTER=PC_LEDGER_BASE+"reconciled-v1/active.json";
 const pcLedgerCache=new Map();
 let pcSelectedEngine="v13";
 
@@ -86,9 +88,54 @@ function pcRenderTable(){
   const n=document.querySelector("#pc-daily-table");if(!n)return;const rows=pcDailyRows();
   n.innerHTML=[...rows].reverse().map(r=>{const avail=ENGINE_ORDER.filter(k=>Number.isFinite(r.values[k])),winner=avail.length?[...avail].sort((a,b)=>r.values[b]-r.values[a])[0]:null;return `<tr><td>${pcDate(r.time)}</td>${ENGINE_ORDER.map(k=>`<td class="${Number.isFinite(r.values[k])?pcTone(r.values[k]):"pc-neutral"}">${Number.isFinite(r.values[k])?pcPct(r.values[k]):"—"}</td>`).join("")}<td class="pc-winner">${winner?`${LABELS[winner]} · ${pcPct(r.values[winner])}`:"—"}</td></tr>`}).join("")||`<tr><td colspan="7">Ainda não há dias completos suficientes.</td></tr>`;
 }
+function pcReconciliationMeta(){return state?.data?.runtime?.reconciliation||{status:"LEGACY_NOT_RECONCILED"}}
+async function pcCurrentPointer(){
+  const r=await fetch(`${PC_ACTIVE_POINTER}?t=${Date.now()}`,{cache:"no-store"});
+  if(r.status===404)return null;
+  if(!r.ok)throw new Error("Não foi possível verificar o ponteiro oficial");
+  return r.json();
+}
+async function pcHashBytes(bytes){
+  if(!globalThis.crypto?.subtle)throw new Error("Verificação SHA-256 indisponível");
+  const digest=await globalThis.crypto.subtle.digest("SHA-256",bytes);
+  return [...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,"0")).join("");
+}
 async function pcLoadLedger(key){
-  if(pcLedgerCache.has(key))return pcLedgerCache.get(key);
-  try{const r=await fetch(`${PC_LEDGER_BASE}paper_${key}_ledger.json?t=${Date.now()}`,{cache:"no-store"});if(!r.ok)throw new Error(String(r.status));const j=await r.json();pcLedgerCache.set(key,j);return j}catch(e){console.warn("ledger",key,e);pcLedgerCache.set(key,null);return null}
+  if(!["v13","v14","v15","v16","v99"].includes(key))return null;
+  const meta=pcReconciliationMeta();
+  try{
+    // Always check live pointer, even for cached immutable bytes, so a suspended
+    // release or newly active generation cannot silently display old operations.
+    const pointer=await pcCurrentPointer();
+    if(meta.status==="ACTIVE_RECONCILED"){
+      if(!pointer||pointer.status!=="ACTIVE"||pointer.release_id!==meta.release_id||
+         pointer.manifest_sha256!==meta.manifest_sha256||pointer.candidate_through!==meta.candidate_through)
+        throw new Error("Liberação reconciliada suspensa ou aguardando atualização do painel");
+      const v=meta.views?.[key],expectedPath=key==="v99"?`reports/paper_${key}_ledger.json`:`reports/reconciled-v1/active/views/paper_${key}_ledger.json`;
+      if(!/^[a-f0-9]{40}$/.test(meta.source_commit||"")||!v||v.path!==expectedPath||!(/^[a-f0-9]{64}$/.test(v.sha256||"")))
+        throw new Error("Identidade da visão reconciliada inválida");
+      const cacheKey=`${meta.release_id}|${meta.source_commit}|${key}`;
+      if(pcLedgerCache.has(cacheKey))return pcLedgerCache.get(cacheKey);
+      const r=await fetch(`${PC_REPO_RAW}${meta.source_commit}/${v.path}`,{cache:"no-store"});
+      if(!r.ok)throw new Error("Visão reconciliada indisponível");
+      const bytes=await r.arrayBuffer();
+      if(await pcHashBytes(bytes)!==v.sha256)throw new Error("Hash da visão reconciliada inválido");
+      const j=JSON.parse(new TextDecoder().decode(bytes));
+      if(j.mode!=="PAPER_ONLY"||j.latest_data_timestamp!==meta.candidate_through||
+         state?.data?.paper?.engines?.[key]?.latest!==meta.candidate_through)
+        throw new Error("Data da visão reconciliada difere do painel");
+      pcLedgerCache.set(cacheKey,j);return j;
+    }
+    // Legacy fallback is permitted only before any activation. Never fall back
+    // to historically inconsistent raw amounts when an active/suspended pointer exists.
+    if(pointer)throw new Error("Aguardando painel com visão reconciliada verificada");
+    if(meta.status!=="LEGACY_NOT_RECONCILED")throw new Error("Estado de reconciliação inválido");
+    const cacheKey=`legacy|${state?.data?.generatedAt||""}|${key}`;
+    if(pcLedgerCache.has(cacheKey))return pcLedgerCache.get(cacheKey);
+    const r=await fetch(`${PC_LEDGER_BASE}paper_${key}_ledger.json?t=${Date.now()}`,{cache:"no-store"});
+    if(!r.ok)throw new Error(String(r.status));
+    const j=await r.json();pcLedgerCache.set(cacheKey,j);return j;
+  }catch(e){console.warn("ledger",key,e);return null}
 }
 function pcAdjustmentHours(root){
   const out=[],seen=new Set();
@@ -111,7 +158,16 @@ function pcAssetCards(ledger,e){
 async function pcRenderOperations(){
   const n=document.querySelector("#pc-operations");if(!n)return;const e=state?.data?.paper?.engines?.[pcSelectedEngine];if(!e){n.innerHTML=`<div class="pc-empty">Sem dados para este engine.</div>`;return}
   n.innerHTML=`<div class="pc-empty">Carregando operações oficiais de ${pcEsc(e.label)}…</div>`;
-  const ledger=await pcLoadLedger(pcSelectedEngine),hours=pcAdjustmentHours(ledger).slice(0,12);
+  const selected=pcSelectedEngine,ledger=await pcLoadLedger(selected);
+  if(selected!==pcSelectedEngine)return;
+  if(!ledger){
+    n.innerHTML=`<div class="pc-empty">Operações indisponíveis: não foi possível validar o ledger oficial. Nenhum valor bruto alternativo foi apresentado.</div>`;
+    const status=document.querySelector("#pc-live-status"),note=document.querySelector("#pc-live-note");
+    if(status){status.textContent="VISÃO NÃO CONFIRMADA";status.style.color="#ef4444"}
+    if(note)note.textContent="O último snapshot verificado continua identificado pela sua data. A atualização das operações está bloqueada até a visão oficial ser validada novamente.";
+    return;
+  }
+  const hours=pcAdjustmentHours(ledger).slice(0,12);
   const assets=pcAssetCards(ledger,e);
   const ops=hours.flatMap(h=>(h.adjustments||[]).map(a=>({h,a}))).slice(0,18);
   n.innerHTML=`<div class="pc-current-assets">${assets}</div><div class="pc-ops-list">${ops.length?ops.map(({h,a})=>{const[label,tone,goal]=pcActionInfo(a),result=Number.isFinite(Number(a.net_result_brl))?Number(a.net_result_brl):Number(h.net_result_brl);return `<article class="pc-op"><div class="pc-op-top"><div><span class="pc-action ${tone}">${label}</span><h4>${pcEsc(a.symbol?.replace("USDT","/USDT")||"Operação")}</h4><time>${pcTime(h.timestamp)} · São Paulo</time></div><strong class="${pcTone(result)}">${Number.isFinite(result)?pcBrl(result):"—"}</strong></div><div class="pc-op-grid"><div class="pc-op-metric"><span>Valor movimentado</span><strong>${Number.isFinite(Number(a.order_value_brl))?pcBrl(a.order_value_brl):"—"}</strong></div><div class="pc-op-metric"><span>Preço do ajuste</span><strong>${Number.isFinite(Number(a.execution_price))?pcNum(a.execution_price).toLocaleString("pt-BR",{maximumFractionDigits:8}):"—"}</strong></div><div class="pc-op-metric"><span>Antes</span><strong>${Number.isFinite(Number(a.previous_weight))?pcPct(pcNum(a.previous_weight)*100,1):"—"}</strong></div><div class="pc-op-metric"><span>Depois</span><strong>${Number.isFinite(Number(a.new_weight))?pcPct(pcNum(a.new_weight)*100,1):"—"}</strong></div></div><div class="pc-op-note">Objetivo: ${goal}. ${a.result_scope==="whole_asset_hour_not_order_profit"?"O resultado mostrado é da posição inteira dessa moeda naquela hora, não apenas do pequeno ajuste.":""}</div></article>`}).join(""):`<div class="pc-empty">O ledger atual deste engine não publica ajustes detalhados nesse formato. As posições atuais acima continuam vindo do paper oficial; nenhum preço de entrada foi inventado.</div>`}</div>`;
@@ -128,7 +184,7 @@ function renderPaperClassic(){
   const health=pcPublicationHealth(state.data.paper.engines);
   const status=document.querySelector("#pc-live-status"),note=document.querySelector("#pc-live-note");
   if(status){status.textContent=health.fresh?"PAPER ATUALIZADO":"PAPER ATRASADO";status.style.color=health.fresh?"":"#ef4444"}
-  if(note)note.textContent=`Último dado oficial: ${health.latest?pcTime(health.latest):"indisponível"} · São Paulo.${health.hasRecovery?" Histórico inclui intervalos recuperados retrospectivamente; esses intervalos não são paper contínuo observado em tempo real.":""}`;
+  if(note)note.textContent=`Último dado oficial: ${health.latest?pcTime(health.latest):"indisponível"} · São Paulo.${pcReconciliationMeta().status==="ACTIVE_RECONCILED"?" Visão reconciliada verificada; valores históricos de movimentação corrigidos sem alterar P&L ou capital.":""}${health.hasRecovery?" Histórico inclui intervalos recuperados retrospectivamente; esses intervalos não são paper contínuo observado em tempo real.":""}`;
 }
 function pcApplyPaperBranding(){
   document.title="CryptoAI · Candidatos · Paper";const k=document.querySelector("#page-title"),s=document.querySelector("#page-subtitle"),kick=document.querySelector(".top-kicker"),foot=document.querySelector(".footer span:first-child");
