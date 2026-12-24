@@ -116,13 +116,20 @@ jobs:
                    "max_drawdown_pct":round(100*dd,6),"starting_native_capital_brl":round(vals[0]*10000,2)}
               cost_keys=["gross_result_brl","fees_brl","funding_result_brl","total_cost_brl","net_result_brl"]
               if all(k in x for k in cost_keys for x in (rows[0],rows[-1])):
-                  delta={k:float(rows[-1][k])-float(rows[0][k]) for k in cost_keys}
-                  # Cumulative cost fields must reconcile against capital change; reject mistaken per-hour interpretation.
-                  if abs(delta["net_result_brl"]-(vals[-1]-vals[0])*10000)<=0.04 and abs(delta["gross_result_brl"]-delta["total_cost_brl"]-delta["net_result_brl"])<=0.05:
+                  assert all(all(k in x for k in cost_keys) for x in rows[1:])
+                  # Per-hour fields are rounded to cents. Sum only hours strictly after starting mark.
+                  delta={k:math.fsum(float(row[k]) for row in rows[1:]) for k in cost_keys}
+                  residual=delta["net_result_brl"]-(vals[-1]-vals[0])*10000
+                  accounting=delta["gross_result_brl"]-delta["total_cost_brl"]-delta["net_result_brl"]
+                  tol=.005*(len(rows)-1)+.03
+                  out["hourly_rounding_residual_brl"]=round(residual,4)
+                  out["gross_net_cost_rounding_residual_brl"]=round(accounting,4)
+                  if abs(residual)<=tol and abs(accounting)<=3*tol:
                       out["recorded_costs_rebased_to_10000_brl"]={k:round(x/vals[0],2) for k,x in delta.items()}
+                      out["cost_note"]="Sum of recorded rounded hourly fields; reconciles within cent-rounding bound, normalized by start equity."
                   else:
                       out["recorded_costs_rebased_to_10000_brl"]=None
-                      out["cost_note"]="Cumulative fields do not independently reconcile in this window."
+                      out["cost_note"]="Hourly recorded costs do not independently reconcile with capital within cent-rounding bound."
               else:
                   out["recorded_costs_rebased_to_10000_brl"]=None
                   out["cost_note"]="Separate cost fields absent in equity ledger; no synthetic estimate."
