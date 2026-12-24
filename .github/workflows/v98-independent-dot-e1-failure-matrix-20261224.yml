@@ -1,0 +1,57 @@
+name: V98 E1 Complete Independent TRAIN Failure Matrix
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths:
+      - '.github/workflows/v98-independent-dot-e1-failure-matrix-20261224.yml'
+      - 'research/v98_independent/v98_e1_failure_matrix_20261224.py'
+      - 'research/v98_independent/test_v98_e1_failure_matrix_20261224.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verified-training-reports-only:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: research/v98_independent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest -v research.v98_independent.test_v98_e1_failure_matrix_20261224
+      - name: Decode two pinned reports already independently reconciled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os,subprocess,zipfile,io
+          from pathlib import Path
+          repo=os.environ['GH_REPO'];root=Path('/tmp/v98_independent/matrix');root.mkdir(parents=True)
+          def api(path): return subprocess.check_output(['gh','api',f'repos/{repo}/{path}'])
+          pins=[
+            ('rd2',51630351008,17785054771,'85df23894511e40e467ef325f59d7f47d54b969d00731f90a2326ff99ae6db58',51631063104),
+            ('rd3',51631612664,17785869065,'dd0ef2694bf3491146a80eb10a7bd6f0f590117a12114dd262d1e7c37c61aaf7',51631908212)]
+          for name,rid,aid,h,oracle in pins:
+              assert json.loads(api(f'actions/runs/{rid}'))['conclusion']=='success'
+              assert json.loads(api(f'actions/runs/{oracle}'))['conclusion']=='success'
+              m=json.loads(api(f'actions/artifacts/{aid}'));assert m['digest']=='sha256:'+h and m['workflow_run']['id']==rid and m['expired'] is False
+              raw=api(f'actions/artifacts/{aid}/zip');assert hashlib.sha256(raw).hexdigest()==h
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  n=[p for p in z.namelist() if p.endswith(name+'-training.json')];assert len(n)==1
+                  (root/(name+'-training.json')).write_bytes(z.read(n[0]))
+          PY
+          for c in rd2 rd3; do
+            python -m research.v98_independent.v98_e1_failure_matrix_20261224 --report /tmp/v98_independent/matrix/$c-training.json --out /tmp/v98_independent/matrix/$c-matrix.json
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-e1-diagnostic-failure-matrices
+          path: /tmp/v98_independent/matrix/*-matrix.json
+          retention-days: 90
