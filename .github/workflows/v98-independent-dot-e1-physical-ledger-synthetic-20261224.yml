@@ -1,0 +1,63 @@
+name: V98 E1 Synthetic Physical Ledger and Independent Decimal Oracle
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths:
+      - '.github/workflows/v98-independent-dot-e1-physical-ledger-synthetic-20261224.yml'
+      - 'research/v98_independent/v98_e1_physical_ledger_synthetic_20261224.py'
+      - 'research/v98_independent/v98_e1_physical_ledger_decimal_oracle_20261224.py'
+      - 'research/v98_independent/test_v98_e1_physical_ledger_synthetic_20261224.py'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: research/v98_independent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          set -euo pipefail
+          python -m unittest -v research.v98_independent.test_v98_e1_physical_fee_audit_20261224 research.v98_independent.test_v98_e1_physical_ledger_synthetic_20261224 2>&1 | tee /tmp/v98-synthetic.log
+          sed -n 's/^V98_SYNTHETIC_PHYSICAL_RECEIPTS //p' /tmp/v98-synthetic.log > /tmp/v98-physical-receipt.json
+          python - <<'PY'
+          import json
+          d=json.load(open('/tmp/v98-physical-receipt.json'))
+          assert set(d)=={'1','2','4','8','12'}
+          assert all(x['rows']==200 and len(x['ledger_sha256'])==64 for x in d.values())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-physical-${{ matrix.os }}
+          path: /tmp/v98-physical-receipt.json
+  reconcile:
+    needs: synthetic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: synthetic-physical-*
+          path: /tmp/v98-physical-crossos
+      - run: |
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          files=list(Path('/tmp/v98-physical-crossos').rglob('v98-physical-receipt.json'))
+          assert len(files)==2
+          a,b=[json.loads(p.read_bytes()) for p in files]
+          assert a==b,'cross-OS digest mismatch'
+          print('V98_SYNTHETIC_CROSS_OS_EXACT_LEDGER_DIGESTS',json.dumps(a,sort_keys=True))
+          print('NO_MARKET_SOURCE_NO_STRATEGY_NO_HISTORICAL_REPLAY_NO_PROMOTION')
+          PY
