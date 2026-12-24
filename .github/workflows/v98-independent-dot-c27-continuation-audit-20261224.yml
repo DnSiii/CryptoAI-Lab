@@ -27,7 +27,8 @@ jobs:
       - name: Prove frozen C27 strategy source identity
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD:research/v98_independent/v98_c27_authenticated_runner.py)" = e7228dc8dfa7d0819ca8085e7b067c60074b7382
+          test "$(git rev-parse HEAD:research/v98_independent/v98_c27_authenticated_runner.py)" = a8de44e09098441839995ecea69a0705e15e9d32
+          test "$(git rev-parse HEAD:research/v98_independent/v98_c27_variable_horizon_kernel.py)" = dfcbed2489996b996a5621c1984b384b86c8553a
           test "$(git rev-parse HEAD:research/v98_independent/v98_composed_c26.py)" = 5a62fc795d7a12f906726136c3bcba8fe669771f
           test "$(git rev-parse HEAD:research/v98_independent/v98_c27_two_clock_governor.py)" = 632b50dae1d37285497823e49c7a518939920417
       - name: Synthetic adversarial accounting tests, no future data
