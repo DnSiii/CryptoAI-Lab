@@ -1,0 +1,43 @@
+name: V99 R106 DOT strict prior native quotes versus public trade tape
+on:
+  push:
+    branches: [research/v99-r106-dot-l2-trade-cross-source-20261224]
+    paths: ['.github/workflows/v99-r106-dot-trade-l2-alignment.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  source-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify and download immutable genuine L2 archive and independently verified trade tape
+        run: |
+          python - <<'PY'
+          import json,os,urllib.request
+          base='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/artifacts/'
+          for artifact,run,digest in ((17785853646,51632225633,'sha256:2b4cded70060daa183c3149ad2fd4f35998b449a7ced3188681e8c14ae4d50b1'),(17787003042,51633182428,'sha256:82a6f54f29e619590a379164eae7e39e4a6073e0a380df996af799f4fb5c1646')):
+              q=urllib.request.Request(base+str(artifact),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(q,timeout=20) as r:a=json.load(r)
+              assert a['workflow_run']['id']==run and a['expired'] is False and a['digest']==digest
+          PY
+          gh run download 51632225633 --repo "$GITHUB_REPOSITORY" --name v99-r106-dot-native-l2-one-source-51632225633 --dir research_evidence/original_book
+          gh run download 51633182428 --repo "$GITHUB_REPOSITORY" --name v99-r106-dot-trade-candle-reconciliation-51633182428 --dir research_evidence/normalized_verified_tape
+      - name: Align actual source trades with strictly earlier original book quotes
+        run: python -m research.verification.independent_v99_r106_dot_trade_l2_strict_prior_alignment research_evidence/original_book research_evidence/normalized_verified_tape research_evidence/strict_prior_alignment
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v99-r106-dot-trade-l2-strict-prior-${{ github.run_id }}
+          path: research_evidence/strict_prior_alignment
+          retention-days: 90
+          if-no-files-found: warn
