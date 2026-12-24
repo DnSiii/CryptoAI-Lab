@@ -1,0 +1,67 @@
+name: V99 R106 DOT original bundle download and negative continuity control
+on:
+  push:
+    branches: [research/v99-r106-dot-forward-source-gate-20261224]
+    paths:
+      - '.github/workflows/v99-r106-dot-native-bundle-baseline-control.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  baseline-control:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify exact previously successful baseline artifact through GitHub API
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json,os
+          from urllib.request import Request,urlopen
+          prefix='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']
+          def get(path):
+              req=Request(prefix+path,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urlopen(req,timeout=20) as r:return json.load(r)
+          run=get('/actions/runs/51626696100')
+          art=get('/actions/artifacts/17784492033')
+          assert run['conclusion']=='success' and run['head_branch']=='research/v99-r106-dot-forward-source-gate-20261224'
+          assert art['workflow_run']['id']==run['id']==51626696100 and art['id']==17784492033 and not art['expired']
+          assert art['name']=='v99-r106-dot-native-bundle-51626696100-attempt-1'
+          print('VERIFIED_BASELINE_GITHUB_METADATA',art['id'],art.get('digest','digest metadata absent'))
+          PY
+      - name: Download exact original real source bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: v99-r106-dot-native-bundle-51626696100-attempt-1
+          run-id: 51626696100
+          github-token: ${{ github.token }}
+          path: research_evidence/real_prior
+      - name: Audit originals and fail-closed same-hour negative control
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from research.tools import v99_r106_dot_native_bundle_gate as b
+          from research.tools import v99_r106_dot_native_bundle_continuity as c
+          root=Path('research_evidence/real_prior')
+          p=b.audit(root); assert p==json.loads((root/'bundle_manifest.json').read_text())
+          assert p['capture_bucket_utc']=='2026-12-24T16'
+          # Both comparisons intentionally duplicate one genuine source capture.
+          # The second IDs are dummy guard-test input, never real provenance.
+          for args,expected in [(('51626696100','51626696100'),'two distinct workflow runs required'),
+                                (('1','2'),'capture hours not independently consecutive')]:
+              try:c.compare(root,root,*args)
+              except ValueError as e:assert str(e)==expected,(e,expected)
+              else:raise AssertionError('duplicated evidence accepted')
+          print('ORIGINAL_BASELINE_RAW_MANIFEST_REPRODUCED_AND_DUPLICATE_HOURS_REJECTED')
+          print('Economic trials: 0. Publication authorized: false.')
+          PY
