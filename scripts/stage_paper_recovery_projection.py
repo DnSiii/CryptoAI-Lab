@@ -1,0 +1,193 @@
+"""Stage an append-only paper reconciliation candidate in a disposable namespace.
+
+The official verifier source and canonical ledger copies are never rewritten. The
+continuity verifier runs on the canonical input before any candidate projection.
+The candidate projection changes only the two historical notional fields covered
+by independently observed publication receipts. No market refresh or publishing.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import json
+import math
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from audit_v13_order_notional_recovery import audit
+from verify_published_paper_history import verify as verify_published_prefix
+
+ENGINES = ("v13", "v14", "v15", "v16")
+ALL_TRACKS = (*ENGINES, "v99", "core_comparison_v1", "opportunity_v1", "combined_v1")
+VERIFIERS = ("verify_paper_cycle_v13.py", "verify_opportunity_cycle_v1.py",
+             "verify_v14_cycle.py", "verify_v15_cycle.py", "verify_v16_cycle.py", "verify_v99_cycle.py")
+HISTORY_VERIFIER = "verify_published_paper_history.py"
+CONFIGS = ("candidate_v13_circuit_breaker.json", "candidate_v14_max_capture.json",
+           "candidate_v15_adaptive_capture.json", "candidate_v16_experimental_balanced_relaxed.json",
+           "candidate_v99_asymmetric.json")
+DATA = [f"reports/paper_{v}_ledger.json" for v in ALL_TRACKS]
+DATA += [f"reports/paper_{v}_snapshot.json" for v in ALL_TRACKS]
+DATA += [f"state/paper_{v}_state.json" for v in (*ENGINES, "v99", "opportunity_v1")]
+DATA += ["state/paper_v15_universe.json", "reports/paper_data_sync_v13.json",
+         "reports/paper_data_sync_v15.json", "reports/paper_comparison_v1.json"]
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def strict_new_notionals(old: dict, new: dict) -> None:
+    for d in new["decisions"][len(old["decisions"]):]:
+        if d["timestamp"] <= old["latest_data_timestamp"]:
+            raise ValueError("appended decision timestamp crosses published cutoff")
+        for a in d["adjustments"]:
+            displayed = a["order_value_brl"]
+            precise = a.get("order_value_brl_unrounded")
+            delta = float(a["new_weight"]) - float(a["previous_weight"])
+            if not math.isfinite(delta) or delta == 0:
+                raise ValueError("invalid appended weight change")
+            if a.get("order_side") != ("buy" if delta > 0 else "sell"):
+                raise ValueError("invalid appended order side")
+            if precise is None or not math.isfinite(precise) or precise <= 0:
+                raise ValueError("appended raw amount missing or invalid")
+            if not math.isfinite(displayed) or displayed < 0 or round(precise, 2) != displayed:
+                raise ValueError("appended raw/display mismatch")
+            if displayed == 0 and not precise < 0.005:
+                raise ValueError("invalid appended sub-cent order")
+
+
+def build_view(old_raw: bytes, new_raw: bytes, evidence: dict, unresolved: dict | None = None) -> tuple[dict, dict]:
+    old, new = json.loads(old_raw), json.loads(new_raw)
+    verify_published_prefix(old, new)  # unchanged official verifier function
+    strict_new_notionals(old, new)
+    sidecar = audit(old_raw, evidence, known_unresolved=unresolved)
+    view = copy.deepcopy(new)
+    for row in sidecar["proposed_adjustment_sidecar"]:
+        di, ai = row["decision_index"], row["adjustment_index"]
+        decision = view["decisions"][di]
+        adj = decision["adjustments"][ai]
+        if (decision["timestamp"] != row["timestamp"] or adj["symbol"] != row["symbol"]
+                or any(adj[k] != val for k, val in row["old"].items())):
+            raise ValueError("candidate prefix differs from audited row")
+        adj.update(row["candidate"])
+    # Independent reversible diff check: nothing outside the audited two fields
+    # can differ; in particular original equity, P&L, positions and append are exact.
+    undo = copy.deepcopy(view)
+    for row in sidecar["proposed_adjustment_sidecar"]:
+        undo["decisions"][row["decision_index"]]["adjustments"][row["adjustment_index"]].update(row["old"])
+    if undo != new:
+        raise ValueError("projection changed unaudited data")
+    if view["decisions"][len(old["decisions"]):] != new["decisions"][len(old["decisions"]):]:
+        raise ValueError("candidate append was altered")
+    return view, sidecar
+
+
+def write_copy(stage: Path, name: str, content: bytes) -> None:
+    target = stage / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content)
+
+
+def run_verifier(stage: Path, name: str) -> dict:
+    run = subprocess.run([sys.executable, str(stage / "scripts" / name)],
+                         cwd=stage, capture_output=True, text=True, check=False)
+    return {"verifier": name, "exit_code": run.returncode, "stdout": run.stdout, "stderr": run.stderr}
+
+
+def stage_recovery(code: Path, baseline: Path, candidate: Path, evidence_dir: Path) -> dict:
+    # Pin inputs before staging; never pass original checkout paths to an output API.
+    base_ledgers = {v: (baseline/f"reports/paper_{v}_ledger.json").read_bytes() for v in ALL_TRACKS}
+    original = {p: (candidate/p).read_bytes() for p in DATA}
+    configs = {p: (code/"config"/p).read_bytes() for p in CONFIGS}
+    verifier_sources = {p: (code/"scripts"/p).read_bytes() for p in (*VERIFIERS, HISTORY_VERIFIER)}
+    evidence = {v: json.loads((evidence_dir/f"{v}_publication_receipts.json").read_text()) for v in ENGINES}
+    unresolved = json.loads((evidence_dir/"v16_unresolved_legacy_zero_receipts.json").read_text())
+    projections = {}
+    sidecars = {}
+    for v in ENGINES:
+        path = f"reports/paper_{v}_ledger.json"
+        projections[path], sidecars[v] = build_view(base_ledgers[v], original[path], evidence[v],
+                                                    unresolved if v == "v16" else None)
+
+    with tempfile.TemporaryDirectory(prefix="paper-reconciliation-candidate-") as folder:
+        stage = Path(folder)
+        for name, content in original.items():
+            write_copy(stage, name, content)
+        for p, content in verifier_sources.items():
+            write_copy(stage, f"scripts/{p}", content)
+        for p, content in configs.items():
+            write_copy(stage, f"config/{p}", content)
+        for v, content in base_ledgers.items():
+            write_copy(stage, f"reports/published_baseline/paper_{v}_ledger.json", content)
+
+        # Original canonical branch and append remain intact: the real continuity
+        # checker must pass before staging the separate, labelled candidate view.
+        history = run_verifier(stage, HISTORY_VERIFIER)
+        if history["exit_code"] != 0:
+            raise RuntimeError(f"canonical history did not pass: {history}")
+        # Show the old verifier still rejects the uncorrected archival V13 view.
+        canonical_v13 = run_verifier(stage, VERIFIERS[0])
+        if canonical_v13["exit_code"] == 0 or "valor bruto não reconcilia com valor exibido" not in canonical_v13["stderr"]:
+            raise RuntimeError(f"expected known original V13 defect did not reproduce: {canonical_v13}")
+
+        for name, view in projections.items():
+            write_copy(stage, name, (json.dumps(view, ensure_ascii=False, indent=2) + "\n").encode())
+        checks = [run_verifier(stage, name) for name in VERIFIERS]
+
+        for p, content in verifier_sources.items():
+            if sha((stage/"scripts"/p).read_bytes()) != sha(content):
+                raise RuntimeError("staged official verifier bytes changed")
+
+    for p, content in original.items():
+        if sha((candidate/p).read_bytes()) != sha(content):
+            raise RuntimeError("canonical candidate input was changed")
+    for v, content in base_ledgers.items():
+        if sha((baseline/f"reports/paper_{v}_ledger.json").read_bytes()) != sha(content):
+            raise RuntimeError("published baseline input was changed")
+
+    verified = all(c["exit_code"] == 0 for c in checks)
+    unresolved_total = sum(len(v["unresolved_legacy_raw"]) for v in sidecars.values())
+    return {
+        "status": "CANDIDATE_CHECKED_NOT_PUBLISHED",
+        "official_candidate_checks_passed": verified,
+        "published_history_preserved": True,
+        "original_v13_defect_reproduced": True,
+        "complete_historical_notional_integrity": verified and unresolved_total == 0,
+        "unresolved_historical_raw_count": unresolved_total,
+        "source_baseline_through": json.loads(base_ledgers["v13"])["latest_data_timestamp"],
+        "candidate_through": json.loads(original["reports/paper_v13_ledger.json"])["latest_data_timestamp"],
+        "archived_only": all(original[f"reports/paper_{v}_ledger.json"] == base_ledgers[v] for v in ALL_TRACKS),
+        "history_verifier": history,
+        "verifiers": checks,
+        "sidecars": {v: {k: value for k, value in s.items() if k != "proposed_adjustment_sidecar"} for v,s in sidecars.items()},
+    }
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--code-root", type=Path, required=True)
+    p.add_argument("--baseline-root", type=Path, required=True)
+    p.add_argument("--candidate-root", type=Path, required=True)
+    p.add_argument("--evidence-root", type=Path, required=True)
+    p.add_argument("--expect-known-incomplete-archive", action="store_true",
+                   help="Audit-only CI fixture; asserts the 3 known V16 omissions remain unresolved, never a release gate.")
+    args = p.parse_args()
+    result = stage_recovery(args.code_root, args.baseline_root, args.candidate_root, args.evidence_root)
+    print(json.dumps(result, indent=2, allow_nan=False))
+    if args.expect_known_incomplete_archive:
+        if not (result["archived_only"] and result["official_candidate_checks_passed"]
+                and result["unresolved_historical_raw_count"] == 3
+                and not result["complete_historical_notional_integrity"]):
+            raise SystemExit(2)
+        return
+    # A production-quality gate must fail on any unresolved historical amount.
+    if not result["complete_historical_notional_integrity"] or result["archived_only"]:
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main()
