@@ -42,7 +42,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17785710494/zip" > "$RUNNER_TEMP/release-input.zip"
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17791902963/zip" > "$RUNNER_TEMP/release-input.zip"
           python - <<'PY'
           import os,stat,zipfile
           from pathlib import Path,PurePosixPath
@@ -64,7 +64,7 @@ jobs:
             --code-root . --proof-baseline-root archived-proof --official-root official-before \
             --candidate-root "$RUNNER_TEMP/release-candidate-input" --evidence-root research/paper_reconciliation_20261224 \
             --output "$RUNNER_TEMP/release-review" --expected-official-head 4c4034b88e5ec4d612377f2e10fb9571e287823d \
-            --source-run 51626740219 --source-artifact 17785710494
+            --source-run 51643109847 --source-artifact 17791902963
       - name: Test simulated dashboard activation and suspended rollback with no real pointer or heartbeat write
         run: python scripts/test_paper_reconciliation_release_bundle.py "$RUNNER_TEMP/release-review" --official-before official-before
       - name: Browser ledger reader tests and code syntax checks
@@ -72,6 +72,81 @@ jobs:
           node --check dashboard/paper_classic.js
           node tests/test_reconciled_dashboard_reader.js
           python -m py_compile scripts/build_cryptoai_dashboard.py scripts/build_performer_dashboard.py scripts/augment_dashboard_v13.py
+      - name: Independent same-window quantitative comparison, private review artifact only
+        run: |
+          python - <<'PY'
+          import json,hashlib,os,math
+          from datetime import datetime,timedelta
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"release-review"
+          tree=root/"proposed-tree"
+          review=json.loads((root/"release_bundle_review_manifest.json").read_text())
+          gate=json.loads((root/"candidate_gate.json").read_text())
+          assert review["strict_candidate_gate_passed"] and gate["published_history_preserved"] and gate["official_candidate_checks_passed"]
+          end=datetime.fromisoformat(review["preflight"]["candidate_through"])
+          cut=datetime.fromisoformat(review["preflight"]["official_through"])
+          ledgers={}
+          h=lambda b:hashlib.sha256(b).hexdigest()
+          for v in ("v13","v14","v15","v16","v99"):
+              path=f"reports/paper_{v}_ledger.json"
+              raw=(tree/path).read_bytes()
+              assert h(raw)==review["proposed_file_sha256"][path]
+              old=json.loads((Path("official-before")/path).read_text())
+              obj=json.loads(raw)
+              assert obj["base_capital_brl"]==10000
+              eq=obj["equity_curve"]
+              assert eq[:len(old["equity_curve"])]==old["equity_curve"]
+              assert datetime.fromisoformat(eq[-1]["timestamp"])==end
+              if v!="v99":
+                  view=json.loads((tree/f"reports/reconciled-v1/active/views/paper_{v}_ledger.json").read_text())
+                  assert view["equity_curve"]==eq, v
+              ts=[datetime.fromisoformat(row["timestamp"]) for row in eq]
+              assert all(b-a==timedelta(hours=1) for a,b in zip(ts,ts[1:])),v
+              ledgers[v]=(obj,dict(zip(ts,eq)))
+          start=max(min(m) for _,m in ledgers.values())
+          def metrics(m,a,b):
+              rows=[m[a+timedelta(hours=i)] for i in range(int((b-a).total_seconds()/3600)+1)]
+              vals=[float(row["equity_multiple"]) for row in rows]
+              assert all(math.isfinite(x) and x>0 for x in vals)
+              peak=vals[0]; dd=0
+              for x in vals:
+                  peak=max(peak,x); dd=min(dd,x/peak-1)
+              out={"hours":len(rows)-1,"return_pct":round((vals[-1]/vals[0]-1)*100,6),
+                   "end_per_10000_brl":round(10000*vals[-1]/vals[0],2),
+                   "max_drawdown_pct":round(100*dd,6),"starting_native_capital_brl":round(vals[0]*10000,2)}
+              cost_keys=["gross_result_brl","fees_brl","funding_result_brl","total_cost_brl","net_result_brl"]
+              if all(k in x for k in cost_keys for x in (rows[0],rows[-1])):
+                  delta={k:float(rows[-1][k])-float(rows[0][k]) for k in cost_keys}
+                  # Cumulative cost fields must reconcile against capital change; reject mistaken per-hour interpretation.
+                  if abs(delta["net_result_brl"]-(vals[-1]-vals[0])*10000)<=0.04 and abs(delta["gross_result_brl"]-delta["total_cost_brl"]-delta["net_result_brl"])<=0.05:
+                      out["recorded_costs_rebased_to_10000_brl"]={k:round(x/vals[0],2) for k,x in delta.items()}
+                  else:
+                      out["recorded_costs_rebased_to_10000_brl"]=None
+                      out["cost_note"]="Cumulative fields do not independently reconcile in this window."
+              else:
+                  out["recorded_costs_rebased_to_10000_brl"]=None
+                  out["cost_note"]="Separate cost fields absent in equity ledger; no synthetic estimate."
+              return out
+          windows={"candidate_7d":(end-timedelta(days=7),end),"candidate_30d":(end-timedelta(days=30),end),
+                   "candidate_common_total":(start,end),"published_observed_common":(start,cut),
+                   "reconstructed_after_official":(cut,end),"published_observed_7d":(cut-timedelta(days=7),cut),
+                   "published_observed_30d":(cut-timedelta(days=30),cut)}
+          result={"status":"PRIVATE_REVIEW_ONLY_NOT_PUBLISHED_NOT_REAL_TRADING","candidate_through":end.isoformat(),
+                  "official_through":cut.isoformat(),"common_start":start.isoformat(),"source_retry":review["source_run_id"],
+                  "source_artifact":review["source_artifact_id"],"engine_labels":{v:o["candidate"] for v,(o,m) in ledgers.items()},
+                  "method":"Same hourly endpoints, exact equity multiple normalized at each starting timestamp to BRL 10000; inherited positions retained; no live fill or cash flow. Drawdown hourly mark-to-market. Published paper is simulated, post-cutoff is reconstructed, not observed contemporaneously.",
+                  "windows":{}}
+          for label,(a,b) in windows.items():
+              if a<start: continue
+              observed=max(0,int((min(b,cut)-a).total_seconds()/3600))
+              replay=max(0,int((b-max(a,cut)).total_seconds()/3600))
+              tab={v:metrics(m,a,b) for v,(o,m) in ledgers.items()}
+              result["windows"][label]={"start":a.isoformat(),"end":b.isoformat(),"published_hours":observed,
+                                         "retrospective_hours":replay,"metrics":tab}
+          assert result["windows"]["candidate_7d"]["retrospective_hours"]==168
+          (root/"private_candidate_comparison.json").write_text(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False)+"\n")
+          print("PRIVATE_CANDIDATE_COMPARISON="+json.dumps(result,ensure_ascii=False,separators=(",",":")))
+          PY
       - name: Verify both original checkouts unchanged
         run: git -C archived-proof diff --exit-code && git -C official-before diff --exit-code
       - name: Retain review-only release bundle (no publishing)
