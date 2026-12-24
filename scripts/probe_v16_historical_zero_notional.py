@@ -88,12 +88,29 @@ def main() -> None:
     p.add_argument("case", choices=CASES)
     p.add_argument("--historical-code", type=Path, required=True)
     p.add_argument("--reconstructed-canonical", type=Path, required=True)
+    p.add_argument("--expected-proof", type=Path, help="Require a second exact replay to match first observed evidence")
     args = p.parse_args()
     root=args.historical_code.resolve()
     source_data=args.reconstructed_canonical.resolve()
     if root == source_data or source_data.is_relative_to(root):
         raise RuntimeError("historical checkout and source dataset must be separate")
     c=CASES[args.case]
+    expected = None
+    if args.expected_proof:
+        proof=json.loads(args.expected_proof.read_text())
+        if proof.get("status") not in {"PENDING_REPEAT_EXACT_REPLAY","REPEATED_EXACT_REPLAY_CONFIRMED"}:
+            raise RuntimeError("unexpected first replay receipt")
+        expected = proof["cases"][args.case]
+        for key, own_key in (("source","source"),("previous","previous"),("previous_blob","previous_blob"),
+                             ("previous_state_blob","state_blob"),("published","published"),
+                             ("published_blob","published_blob"),("sync_blob","sync_blob"),("through","through")):
+            if expected[key]!=c[own_key]:
+                raise RuntimeError(f"first replay provenance differs: {key}")
+        import platform
+        import importlib.metadata as metadata
+        actual_runtime={"python":platform.python_version(), **{key:metadata.version(key) for key in ("numpy","pandas","pytz","tzdata")}}
+        if expected["runtime"]!=actual_runtime:
+            raise RuntimeError("historical dependency versions differ from the original successful replay")
     import subprocess
     if subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()!=c["source"]:
         raise RuntimeError("wrong historical source checkout")
@@ -130,7 +147,10 @@ def main() -> None:
             frame.to_csv(dest,index=False)
             dataset_receipts[name]=hashlib.sha256(dest.read_bytes()).hexdigest()
     print("Truncated input file count:",len(dataset_receipts),flush=True)
-    print("Truncated dataset manifest SHA256:",hashlib.sha256(json.dumps(dataset_receipts,sort_keys=True).encode()).hexdigest(),flush=True)
+    dataset_manifest=hashlib.sha256(json.dumps(dataset_receipts,sort_keys=True).encode()).hexdigest()
+    print("Truncated dataset manifest SHA256:",dataset_manifest,flush=True)
+    if expected and (len(dataset_receipts)!=expected["dataset_file_count"] or dataset_manifest!=expected["dataset_manifest_sha256"]):
+        raise RuntimeError("independent replay dataset manifest does not match the first proof")
     sys.path.insert(0,str(root/"scripts"));sys.path.insert(0,str(root/"src"))
     runner=importlib.import_module(c["runner"])
     ledger_module=importlib.import_module(c["ledger_module"])
@@ -161,8 +181,17 @@ def main() -> None:
             raise RuntimeError("reproduced notional did not satisfy strict subcent gate")
         candidates.append({"timestamp":ts,"symbol":symbol,"candidate_raw_brl":actual,
                            "archived_display_brl":0,"source":c["source"],"original_publication":c["published"]})
+    if expected:
+        if (len(archived["equity_curve"])!=expected["equity_rows_verified"] or
+                len(archived["decisions"])!=expected["decision_rows_verified"] or
+                candidates!=expected["unrounded_candidates"]):
+            raise RuntimeError("independent replay output differs from first proof")
+        print("SECOND_EXACT_REPLAY_MATCHES_FIRST_PROVENANCE_AND_RAW", flush=True)
     print(json.dumps({"status":"EXACT_ARCHIVED_REPLAY_MATCH_CANDIDATE_ONLY",
                       "source":c["source"],"published":c["published"],
+                      "dataset_manifest_sha256":dataset_manifest,
+                      "dataset_file_count":len(dataset_receipts),
+                      "matched_first_proof":expected is not None,
                       "equity_rows_verified":len(archived["equity_curve"]),
                       "decision_rows_verified":len(archived["decisions"]),
                       "unrounded_candidates":candidates},indent=2,allow_nan=False))
