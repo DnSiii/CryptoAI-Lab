@@ -1,0 +1,181 @@
+{
+  "protocol_id": "V98-DOT-EPOCH-E1-CUSTODY-20261224",
+  "status": "PREREGISTERED_DESIGN_NOT_RELEASE_AUTHORIZATION",
+  "recorded_utc": "2026-12-24T16:48:38Z",
+  "repository": "DnSiii/CryptoAI-Lab",
+  "scope": "V98 Independent only; candidate architecture not yet selected or approved",
+  "c27_disposition": {
+    "candidate": "C27",
+    "baseline_commit": "6c609dacde9f197ba58ed23546bd14fda968a035",
+    "carry_open_utc": "2026-01-01T00:00:00Z",
+    "carry_absolute_index": 27048,
+    "decision": "C27_CURRENT_CARRY_NO_ELIGIBLE_INDEPENDENT_CONTIGUOUS_WINDOW",
+    "note": "C27 remains training-reconciled, not validated or promoted. A new cash-seeded prospective epoch is a different candidate, not a C27 rescue."
+  },
+  "forbidden_windows": [
+    {
+      "start_utc": "2026-01-01T00:00:00Z",
+      "end_utc": "2026-08-01T00:00:00Z",
+      "reason": "Phase082 prior validation already consumed"
+    },
+    {
+      "start_utc": "2026-08-01T00:00:00Z",
+      "end_utc": "2026-09-16T00:00:00Z",
+      "reason": "Phase083 final holdout consumed and permanently ineligible"
+    },
+    {
+      "start_utc": "2026-09-16T00:00:00Z",
+      "end_utc": "2026-10-16T00:00:00Z",
+      "reason": "Next-forward holdout policy reserved untouched; read/hash/bridge prohibited"
+    }
+  ],
+  "clean_training": {
+    "start_utc": "2022-12-01T00:00:00Z",
+    "score_start_utc": "2023-01-01T00:00:00Z",
+    "end_utc": "2026-01-01T00:00:00Z",
+    "price_manifest_sha256": "01e7bdeb8bcaf34ee898e322cf20f4479c0e25a9066b40f8cd2446286259f8a8",
+    "funding_manifest_sha256": "f33094dfc065aa862a529d46f36e15f8a418ab085780214a0423488d2ff49622",
+    "folds": [
+      [
+        "2023-01-01T00:00:00Z",
+        "2024-01-01T00:00:00Z"
+      ],
+      [
+        "2024-01-01T00:00:00Z",
+        "2025-01-01T00:00:00Z"
+      ],
+      [
+        "2025-01-01T00:00:00Z",
+        "2026-01-01T00:00:00Z"
+      ]
+    ]
+  },
+  "next_epoch": {
+    "candidate_id": "V98-FWD-E1",
+    "candidate_lock_deadline_utc": "2027-01-01T00:00:00Z",
+    "warmup": {
+      "start_utc": "2027-01-01T00:00:00Z",
+      "end_utc": "2027-01-08T00:00:00Z",
+      "hours": 168,
+      "score": false,
+      "trade": false
+    },
+    "validation": {
+      "start_utc": "2027-01-08T00:00:00Z",
+      "end_utc": "2027-04-01T00:00:00Z",
+      "hours": 1992,
+      "folds": [
+        [
+          "2027-01-08T00:00:00Z",
+          "2027-02-01T00:00:00Z"
+        ],
+        [
+          "2027-02-01T00:00:00Z",
+          "2027-03-01T00:00:00Z"
+        ],
+        [
+          "2027-03-01T00:00:00Z",
+          "2027-04-01T00:00:00Z"
+        ]
+      ]
+    },
+    "final_holdout": {
+      "start_utc": "2027-04-01T00:00:00Z",
+      "end_utc": "2027-05-01T00:00:00Z",
+      "hours": 720,
+      "access": "SEPARATE_FINAL_OPENER_ONLY_AFTER_SIGNED_VALIDATION_PASS"
+    },
+    "max_lookback_hours": 168,
+    "capital_usd": 10000,
+    "initialization": "Cash-only, no orders, no return scored in warmup. First validation open uses only completed warmup closes. All trading thereafter causal next open. No historical C27 carry.",
+    "note": "E1 must be a genuinely distinct preregistered seven-slot engine, frozen before warmup starts. If it cannot satisfy the lookback or deadline, E1 lapses unopened; reserve a fresh future epoch before observing outcomes. No calendar/time travel, no short-cut, no copying C27/V99, no retuning, no candidate replacement after lock.",
+    "no_leakage_boundary_note": "Validation acquisition covers ONLY full January–March original monthly archives (January 1–7 is unscored warmup). Final April monthly archives remain forbidden until the separate final gate; no monthly source file may physically span a forbidden interval. Window corrected before any data existed or were accessed, solely to align archive boundaries."
+  },
+  "source": {
+    "exchange": "Binance",
+    "product": "USD-M perpetual futures",
+    "interval": "1h",
+    "assets": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "BNBUSDT",
+      "SOLUSDT"
+    ],
+    "xrp": false,
+    "native_funding": true,
+    "source_evidence": "Provider raw archive and checksum receipt SHA256 per asset/month. Exact hourly continuity; native funding settlement schedule per asset including changing intervals and boundary coverage. No missing/imputed prices or funding, corrections require source-only investigation before opening. Signed custodian and independent reviewer, two distinct trust anchors pinned by independently recorded approval. For E1 validation raw months exactly 2027-01, 2027-02 and 2027-03; never acquire April in validation. Separate final opener only."
+  },
+  "economics": {
+    "base_turnover_cost": 0.0007,
+    "cost_scales": [
+      1,
+      2,
+      4,
+      8,
+      12
+    ],
+    "native_funding_unscaled": true,
+    "capital_basis": "10000 cash; compounding; drawdown includes initial and pre-fee marks; score daily UTC including flat days; no synthetic terminal fill",
+    "order_clock": "completed t-1 closes and previously observed funding/positions; next-open fills with sell-only safety queue, no lookahead or same-open reactive trades",
+    "gross_cap": 1,
+    "asset_abs_cap": 0.4,
+    "fold_gate": {
+      "base_return_min_exclusive": 0,
+      "base_daily_pf_min_exclusive": 1,
+      "base_positive_calendar_days_min_exclusive": 0.5,
+      "severe_2x_return_min_exclusive": 0,
+      "severe_2x_daily_pf_min_exclusive": 1,
+      "severe_4x_return_min_exclusive": 0,
+      "severe_4x_daily_pf_min_exclusive": 1,
+      "all_cost_max_drawdown": 0.35
+    },
+    "overall_gate": {
+      "all_cost_return_min_exclusive": 0,
+      "base_daily_pf_min_exclusive": 1.02,
+      "severe_2x_daily_pf_min_exclusive": 1,
+      "severe_4x_daily_pf_min_exclusive": 1,
+      "base_positive_calendar_days_min_exclusive": 0.5,
+      "all_cost_max_drawdown": 0.35,
+      "no_ruin": true,
+      "nonzero_turnover": true,
+      "zero_hard_cap_breach": true,
+      "zero_unaudited_rows": true
+    },
+    "regimes": {
+      "rule": "Causal equal-weight Clean4 168-hour index return using completed closes only; >+2% BULL, <-2% BEAR, otherwise SIDEWAYS",
+      "minimum_hours_per_regime": 168,
+      "return_4x_min_exclusive": 0,
+      "gate": "Training and validation require covered profitable regimes under stress. Final holdout reports actual coverage without manufacturing regimes."
+    },
+    "diagnostics": [
+      "return",
+      "compounded_cagr",
+      "max_drawdown",
+      "daily_pf",
+      "daily_payoff",
+      "daily_win_rate_including_flat",
+      "positive_calendar_days",
+      "total_turnover",
+      "fees",
+      "native_funding",
+      "p01",
+      "p05",
+      "worst_day",
+      "concentration_hhi",
+      "max_asset_abs_weight",
+      "max_gross",
+      "ruin",
+      "hard_cap_breaches",
+      "unaudited_rows",
+      "regime_reports"
+    ],
+    "final_comparison": "Only after independently sealed validation and separate final holdout PASS may external benchmarks be opened. Same dates, all-in costs/native funding, initial capital; positive paired daily log-growth differential vs every eligible frozen benchmark with prespecified 95% block-bootstrap lower bound above zero (block 7 UTC days), and materially higher annualized growth; no post-result rescue. This gate alone is never evidence of superiority."
+  },
+  "trust": {
+    "approved": false,
+    "custodian_public_key_sha256": null,
+    "reviewer_public_key_sha256": null,
+    "approval_reference": null,
+    "production_release": "DENIED_NO_APPROVED_INDEPENDENT_TRUST_ANCHORS"
+  }
+}

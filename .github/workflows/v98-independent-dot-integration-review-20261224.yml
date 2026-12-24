@@ -1,0 +1,207 @@
+name: V98 Selective Engineering Integration Review
+on:
+  push:
+    branches: [research/v98-independent-dot-integration-20261224]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  protected-tree:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-integration-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          sparse-checkout: research/v98_independent
+          persist-credentials: false
+      - name: Prove additive allowlist and identical pre-existing blob identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import ast,base64,hashlib,json,os,subprocess
+          from pathlib import Path
+          name='research/v98_independent/v98_e1_integration_manifest_20261224.json'
+          m=json.loads(Path(name).read_bytes());base=m['official_base'];repo=os.environ['GH_REPO']
+          def git(*args):return subprocess.check_output(['git',*args])
+          assert git('rev-parse','HEAD^').decode().strip()==base
+          assert git('merge-base',base,'HEAD').decode().strip()==base
+          def tree(ref):
+              d={}
+              for line in git('ls-tree','-r','-z',ref).split(b'\0'):
+                  if line:
+                      meta,p=line.split(b'\t',1);d[p.decode()]=meta
+              return d
+          b=tree(base);h=tree('HEAD');allowed=set(m['added_paths'])|{name}
+          assert set(h)-set(b)==allowed and set(b)<=set(h)
+          assert all(h[k]==v for k,v in b.items()),'PROTECTED EXISTING BLOB CHANGED'
+          diff=git('diff','--name-status',base,'HEAD').decode().splitlines()
+          assert {line.split('\t',1)[1] for line in diff}==allowed and all(line.startswith('A\t') for line in diff)
+          assert all(p.startswith('research/v98_independent/') or p=='.github/workflows/v98-independent-dot-integration-review-20261224.yml' for p in allowed)
+          for p,v in m['added_paths'].items():
+              assert git('rev-parse','HEAD:'+p).decode().strip()==v['sha']
+              assert h[p].split()[0]==b'100644'
+          # Source checkpoint identities for copied files; derivation proof from canonical Git blobbytes.
+          for p,v in m['added_paths'].items():
+              if not v.get('source_sha'):continue
+              raw=subprocess.check_output(['gh','api',f'repos/{repo}/contents/{v["source_path"]}?ref={m["audit_checkpoint"]}'])
+              entry=json.loads(raw);assert entry['sha']==v['source_sha']
+              original=base64.b64decode(entry['content']);assert hashlib.sha1(b'blob '+str(len(original)).encode()+b'\0'+original).hexdigest()==v['source_sha']
+              current=git('show','HEAD:'+p)
+              if not v.get('derivation'):assert original==current
+              elif 'self_financing_fee' in p and '/test_' not in p:
+                  def fs(code):return {n.name:ast.dump(n,include_attributes=False) for n in ast.parse(code).body if isinstance(n,ast.FunctionDef)}
+                  a,z=fs(original),fs(current);assert set(z)=={'exact_fee','signed_notional','fixed_reduction'} and all(z[n]==a[n] for n in z)
+              elif p.endswith('/v98_e1_physical_ledger_synthetic_20261224.py'):
+                  assert original.replace(b'from .v98_e1_physical_fee_audit_20261224 import exact_fee',b'from .v98_e1_self_financing_fee_20261224 import exact_fee')==current
+              elif p.endswith('/test_v98_e1_self_financing_fee_20261224.py'):
+                  assert original.replace(b'v98_e1_physical_fee_audit_20261224',b'v98_e1_self_financing_fee_20261224')==current
+              else:raise AssertionError('unknown derivation')
+          from research.v98_independent import v98_dot_epoch_e1_custody_gate_20261224 as g
+          raw=Path('research/v98_independent/v98_dot_epoch_e1_custody_protocol_20261224.json').read_bytes()
+          assert hashlib.sha256(raw).hexdigest()==m['custody_protocol_sha256']==g.PIN_PROTOCOL and g.APPROVED_TRUST is None
+          print('PROTECTED_TREE_IDENTICAL',len(b),'ADDITIVE_ALLOWLIST',len(allowed),'SOURCE_BLOB_MAP_VERIFIED','CUSTODY_TRUST_ABSENT')
+          Path('/tmp/v98-integration-tree-proof.json').write_text(json.dumps({'base':base,'head':git('rev-parse','HEAD').decode().strip(),'unchanged_preexisting_blobs':len(b),'added_allowlisted_paths':sorted(allowed),'source_blob_mapping_verified':True,'custody_protocol_sha256':g.PIN_PROTOCOL,'approved_trust':False},sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-integration-protected-tree-proof
+          path: /tmp/v98-integration-tree-proof.json
+          retention-days: 90
+  regression:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-integration-20261224'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04,ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: candidate
+          sparse-checkout: research/v98_independent
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4422a5edbe03103051c467dd5a0d830df3535b32
+          path: official-base
+          sparse-checkout: research/v98_independent
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Existing official-base synthetic tests before and after patch
+        run: |
+          set -euo pipefail
+          tests=$(python - <<'PY'
+          import json
+          m=json.load(open('candidate/research/v98_independent/v98_e1_integration_manifest_20261224.json'));print(' '.join(m['official_regression_modules']))
+          PY
+          )
+          (cd official-base && python -m unittest -v $tests) 2>&1 | tee /tmp/v98-base-tests.log
+          (cd candidate && python -m unittest -v $tests) 2>&1 | tee /tmp/v98-patch-tests.log
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          a,b=[re.search(r'Ran (\d+) tests?',Path(p).read_text()).group(1) for p in ('/tmp/v98-base-tests.log','/tmp/v98-patch-tests.log')]
+          assert a==b and int(a)>0
+          print('BASE_AND_PATCH_SYNTHETIC_REGRESSION_COUNTS_IDENTICAL',a)
+          PY
+      - name: New engineering synthetic suites and audited digest identity
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          tests=$(python - <<'PY'
+          import json
+          m=json.load(open('research/v98_independent/v98_e1_integration_manifest_20261224.json'));print(' '.join(m['new_test_modules']))
+          PY
+          )
+          python -m unittest -v $tests 2>&1 | tee /tmp/v98-integration-new.log
+          sed -n 's/^.*V98_INTEGRATED_SYNTHETIC_RECEIPTS //p' /tmp/v98-integration-new.log >/tmp/v98-integration-digests.json
+          python - <<'PY'
+          import json
+          m=json.load(open('research/v98_independent/v98_e1_integration_manifest_20261224.json'));r=json.load(open('/tmp/v98-integration-digests.json'))
+          assert r==m['integrated_synthetic_audited_receipts']
+          print('INTEGRATED_DIGESTS_MATCH_AUDIT_CHECKPOINT',len(r),'NO_HISTORICAL_EXECUTION')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-integration-regression-${{ matrix.os }}
+          path: |
+            /tmp/v98-base-tests.log
+            /tmp/v98-patch-tests.log
+            /tmp/v98-integration-new.log
+            /tmp/v98-integration-digests.json
+          retention-days: 90
+  source-only:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-integration-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: research/v98_independent
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify unchanged evidence metadata and only download two TRAIN source artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os,subprocess,zipfile,io
+          from pathlib import Path
+          repo=os.environ['GH_REPO'];root=Path('/tmp/v98_independent/integration-source');root.mkdir(parents=True)
+          m=json.load(open('research/v98_independent/v98_e1_integration_manifest_20261224.json'))
+          def api(p):return subprocess.check_output(['gh','api',f'repos/{repo}/{p}'])
+          for pin in m['artifact_receipts']:
+              rid=pin['workflow_run'];aid=pin['id'];run=json.loads(api(f'actions/runs/{rid}'));assert run['conclusion']=='success' and run['head_sha']==pin['head']
+              meta=json.loads(api(f'actions/artifacts/{aid}'));assert meta['workflow_run']['id']==rid and meta['expired'] is False and meta['digest']==pin['digest']
+              if aid not in (17784384588,17788215875):continue # provenance only; never read rejected ledgers
+              raw=api(f'actions/artifacts/{aid}/zip');assert 'sha256:'+hashlib.sha256(raw).hexdigest()==pin['digest']
+              dest=root/('trade' if aid==17784384588 else 'mark');dest.mkdir()
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  assert all((dest/x.filename).resolve().is_relative_to(dest.resolve()) for x in z.infolist());z.extractall(dest)
+          p=list((root/'trade').rglob('source_manifest.json'));f=list((root/'trade').rglob('funding_manifest.json'));m=list((root/'mark').rglob('source-receipt.json'));assert len(p)==len(f)==len(m)==1
+          (root/'paths.env').write_text(f'PRICES={p[0].parent}\nMANIFEST={p[0]}\nFUNDING={f[0].parent}\nMARK={m[0].parent}\n')
+          PY
+          cat /tmp/v98_independent/integration-source/paths.env >> "$GITHUB_ENV"
+      - name: Actual archived TRAIN source-only regressions and exact origin still closed
+        run: |
+          set -euo pipefail
+          root=/tmp/v98_independent/integration-source
+          python -m research.v98_independent.v98_e1_mark_envelope_restore_oracle_20261224 --root "$MARK" --funding "$FUNDING"
+          python -m research.v98_independent.v98_e1_train_mark_trade_geometry_source_only_20261224 --prices "$PRICES" --manifest "$MANIFEST" --funding "$FUNDING" --mark "$MARK" --out "$root/primary.json"
+          python -m research.v98_independent.v98_e1_train_mark_trade_geometry_oracle_20261224 --prices "$PRICES" --manifest "$MANIFEST" --funding "$FUNDING" --mark "$MARK" --receipt "$root/primary.json" --out "$root/independent.json"
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          from research.v98_independent.v98_e1_exact_mark_offline_reconciliation_20261224 import expected_events,reconcile
+          root=Path('/tmp/v98_independent/integration-source');x=expected_events(Path(os.environ['MARK'])/'funding-mark-envelope.csv');assert len(x)==13524
+          try:reconcile(root,[],x)
+          except ValueError as e:assert str(e)=='EXACT_MISSING_EVENTS'
+          else:raise ValueError('ORIGIN_FAIL_OPEN')
+          d=json.loads((root/'primary.json').read_bytes())
+          assert d['origin_gate']['source_gate_pass'] is False and d['origin_gate']['exact_exchange_mark_events_attested']==0
+          assert d['cashflows_computed'] is False and d['orders_simulated'] is False and d['pnl_computed'] is False
+          print('ACTUAL_TRAIN_SOURCE_RECONCILED_EXACT_MARK_ORIGIN_STILL_BLOCKED',len(x))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-integration-source-proof
+          path: |
+            /tmp/v98_independent/integration-source/primary.json
+            /tmp/v98_independent/integration-source/independent.json
+          retention-days: 90
