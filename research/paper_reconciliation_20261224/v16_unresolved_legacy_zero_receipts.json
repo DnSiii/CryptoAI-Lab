@@ -1,0 +1,47 @@
+{
+  "status": "UNRESOLVED_LEGACY_RAW_NOTIONAL_NO_FABRICATION",
+  "engine": "v16",
+  "reason": "The original first-publication ledger rows contain R$0.00 and rounded previous/new position weights but no unrounded order notional. These events were published retrospectively across long gaps. A precise original pre-round execution amount is not recoverable merely from the published rounded ledger.",
+  "rows": [
+    {
+      "timestamp": "2026-09-18T07:00:00+00:00",
+      "symbol": "UNIUSDT",
+      "previous_publication_commit": "e7f7135107dbbebc56e4671dffc296179c8df93f",
+      "previous_ledger_blob": "a94a86e13ff48beeac3bf57280731a431c0b6c60",
+      "previous_through": "2026-09-16T14:00:00+00:00",
+      "first_publication_commit": "f7b833b5ab955e61ec44646cc08aa4c73825a279",
+      "first_ledger_blob": "bf8200a93cde18948e76b9487d0017c42d9aac48",
+      "first_through": "2026-10-01T11:00:00+00:00",
+      "previous_weight": 0.00585965,
+      "new_weight": 0.00585961,
+      "displayed_brl": 0
+    },
+    {
+      "timestamp": "2026-10-04T04:00:00+00:00",
+      "symbol": "BTCUSDT",
+      "previous_publication_commit": "b4e07ddd9d770c56daf5565ba4f9c90eb469c606",
+      "previous_ledger_blob": "724c4eddbe91c192785a923d303172dfea8eff6a",
+      "previous_through": "2026-10-01T16:00:00+00:00",
+      "first_publication_commit": "a2811af2ee08817156537cbf8d6ab131c928eab6",
+      "first_ledger_blob": "010e4d08bb92819432f4688f99160fa8ff961b33",
+      "first_through": "2026-10-13T15:00:00+00:00",
+      "previous_weight": 0.27865926,
+      "new_weight": 0.27865929,
+      "displayed_brl": 0
+    },
+    {
+      "timestamp": "2026-10-07T17:00:00+00:00",
+      "symbol": "ETHUSDT",
+      "previous_publication_commit": "b4e07ddd9d770c56daf5565ba4f9c90eb469c606",
+      "previous_ledger_blob": "724c4eddbe91c192785a923d303172dfea8eff6a",
+      "previous_through": "2026-10-01T16:00:00+00:00",
+      "first_publication_commit": "a2811af2ee08817156537cbf8d6ab131c928eab6",
+      "first_ledger_blob": "010e4d08bb92819432f4688f99160fa8ff961b33",
+      "first_through": "2026-10-13T15:00:00+00:00",
+      "previous_weight": -0.00623924,
+      "new_weight": -0.00623949,
+      "displayed_brl": 0
+    }
+  ],
+  "required_evidence": "Original raw asset_order_notional from execution output, or independently reproduced exact historical execution on the authenticated original inputs, source and starting checkpoint, with proof and no revision of canonical history."
+}
