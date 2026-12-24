@@ -25,3 +25,23 @@ The tool only emits a candidate sidecar. It cannot mutate or publish the officia
 
 ## Remaining scope
 V14 has 539/2,235 inconsistencies; V15 535/2,299; V16 525/1,977. V99's composite ledger has no decision rows, so do not attribute those historical mismatches to it. Total 1,969 mismatches across V13–V16; the V13 proof here is not an approval of the other engines. Inspect the failed-run diagnostic artifact for the exact append, since the current audit only proves the pre-existing published prefix. Continue with independent V14/V15/V16 receipt audits and a separate provenance-aware correction view/epoch under review. No verifier relaxation, historical overwrite, merge, real orders, or publication performed.
+
+## Cross-engine diagnostic (subsequent verified test)
+
+The common publication timeline was expanded to 195 affected hours, and 347 V13 historical publication headers plus 14 independently fetched headers per V14, V15 and V16 were checked against their own immutable published equity curves. All 1,969 mismatches across V13–V16 reproduce the legacy calculation exactly. The committed multi-engine diagnostic CLI was executed against pinned final ledger bytes:
+
+| Engine | Adjustments | Explained | Changed displays | Aggregate notional display difference | Maximum difference |
+|---|---:|---:|---:|---:|---:|
+| V13 | 1,799 | 370 | 101 | -R$0.19 | R$0.01 |
+| V14 | 2,235 | 539 | 156 | +R$0.08 | R$0.01 |
+| V15 | 2,299 | 535 | 129 | +R$0.03 | R$0.01 |
+| V16 | 1,977 | 525 | 129 | +R$0.01 | R$0.01 |
+
+```
+python scripts/diagnose_paper_multi_engine_legacy_scaling.py \
+  research/paper_reconciliation_20261224/multi_engine_diagnostic_receipts.json \
+  /path/to/immutable/paper_v13_ledger.json /path/to/immutable/paper_v14_ledger.json \
+  /path/to/immutable/paper_v15_ledger.json /path/to/immutable/paper_v16_ledger.json
+```
+
+The shared cutoff mapping is a verified arithmetic diagnostic with independent sampling, not full per-engine publication provenance. V14–V16 need an exhaustive independent receipt check before generating a correction sidecar for those engines. V13 already has a complete independently bracketed candidate sidecar audit. No publication, trading, or rewrite has been undertaken.
