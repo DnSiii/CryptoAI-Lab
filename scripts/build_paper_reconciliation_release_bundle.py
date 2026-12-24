@@ -181,6 +181,8 @@ def build_release_bundle(code: Path,proof_base: Path,official: Path,candidate: P
     write(output,"candidate_gate.json",jbytes(gate))
     result={"status":"REVIEW_ONLY_RELEASE_BUNDLE_NOT_PUBLISHED","release_id":release_id,
             "preflight":preflight,"strict_candidate_gate_passed":True,
+            "candidate_gate_sha256":sha(jbytes(gate)),"pointer_proposal_sha256":sha(jbytes(pointer)),
+            "heartbeat_proposal_sha256":sha(jbytes(heartbeat)),
             "proposed_file_sha256":files,"proposed_file_count":len(files),
             "additional_authorized_writes_required":[POINTER_PATH,"reports/paper_runtime_status.json"],
             "no_pointer_or_heartbeat_in_proposed_tree":not (tree/POINTER_PATH).exists() and not (tree/"reports/paper_runtime_status.json").exists(),
