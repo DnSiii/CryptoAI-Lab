@@ -31,3 +31,10 @@ The first-publication ledger blobs and previous cutoff ledger blobs are pinned i
 [Historical forensic replay 51624143677](https://github.com/DnSiii/CryptoAI-Lab/actions/runs/51624143677) attempts public canonical reconstruction, truncation to each historical cutoff, and exact execution of the two pinned historical source commits and historical dependency versions. It must reproduce the entire archived decision and capital curves exactly before it is permitted to emit candidate raw values. This is forensic verification, not a revised strategy or permission to publish.
 
 If this exact replay fails, recover the original canonical market cache or independently authenticated historical inputs/engine checkpoints. Do not relax the official verifier or rewrite the old paper. A separate review and explicit publication approval remain required even if these forensic amounts can eventually be proven.
+
+## Forensic retry checkpoint
+The initial forensic run 51624143677 reconstructed and truncated 96 public canonical input files at both cutoffs but failed before the engine executed: sparse historical checkouts omitted the checked-in frozen component snapshot, producing KeyError 1428. The component exists in the identical historical blob `04ede2be701818d396cd3806c32942332bb7efb9` in both historical source commits. The working branch now includes the frozen report checkout and narrows the final guard to actual source/ledger writes; a local sync report is expected and never published.
+
+- Corrected forensic workflow commit: `6a64fd98f54e1f9e16229d62859052ef667c2775`
+- [Corrected forensic run 51624536229](https://github.com/DnSiii/CryptoAI-Lab/actions/runs/51624536229)
+- Resume by checking that exact run's jobs/logs. A success headline alone is not sufficient: require `EXACT_ARCHIVED_REPLAY_MATCH_CANDIDATE_ONLY` for each relevant case and confirm exact archived equity and decision counts plus all three candidate raw outputs. Pin and independently verify any candidate values before generating a new sidecar. If source-replay data differs, fail closed and seek the original authenticated canonical cache. No permission to publish or merge is implied.
