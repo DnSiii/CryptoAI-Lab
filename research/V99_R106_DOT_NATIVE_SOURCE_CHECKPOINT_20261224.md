@@ -32,3 +32,7 @@ For further distinct-hour captures choose the matching prior **successful** immu
 ## Remaining decisions
 
 The old immutable R106 research epoch cannot be resurrected. A new native prospective epoch needs a separate, causal, predeclared accounting architecture and original fee tier, executable position/fill evidence, exact settlement mark and position-specific funding cashflow reconciliation. Fee estimates, quote snapshots and public realized rates cannot satisfy those gates. Record those concrete dependencies. R106 strategy economic hypotheses remain TRAIN-only; D1/C1/D2/D3 remain rejected, and I1 still lacks 658/661 licensed Deribit historical days. No extrapolation or shopping without user authorization. No financial claim from structural CI or source evidence alone.
+
+### Baseline integration control (verified after checkpoint)
+
+[51627085385](https://github.com/DnSiii/CryptoAI-Lab/actions/runs/51627085385) **SUCCESS**. GitHub authenticated baseline artifact metadata and digest `sha256:7caa3eb44b36b52465ad1b8654c145c0cd77bbf6f3c57160e03df7e10d903e8c`, actually downloaded artifact 17784492033 read-only, regenerated full original bundle manifest, and explicitly rejected both duplicate run IDs and duplicate capture hours. This proves baseline artifact retrieval/negative-control gate, NOT a two-hour or economic pass. Wait until the next distinct real acquisition hour.
