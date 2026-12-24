@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -78,6 +79,7 @@ def main() -> None:
 
     papers = {engine: base.paper_payload(engine) for engine in base.ENGINE_META}
     runtime = base.load_json(REPORTS / "paper_runtime_status.json", {}) or {}
+    runtime["reconciliation"] = base.reconciliation_metadata(REPORTS, os.environ.get("PAPER_RESULTS_SOURCE_COMMIT"))
     all_times = [
         pd.Timestamp(point["time"])
         for item in backtest.values()
