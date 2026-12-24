@@ -1,0 +1,68 @@
+name: V98 TRAIN Zero-Volume Frozen Fill Evidence Audit
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths: ['.github/workflows/v98-independent-dot-e1-zero-volume-20261224.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnostic-only:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import csv,datetime,gzip,hashlib,io,json,os,subprocess,zipfile
+          from pathlib import Path
+          repo=os.environ['GH_REPO'];assets=('BTCUSDT','ETHUSDT','BNBUSDT','SOLUSDT')
+          def api(p):return subprocess.check_output(['gh','api',f'repos/{repo}/{p}'])
+          def archive(rid,aid,d):
+              assert json.loads(api(f'actions/runs/{rid}'))['conclusion']=='success'
+              m=json.loads(api(f'actions/artifacts/{aid}'));assert m['workflow_run']['id']==rid and m['digest']=='sha256:'+d and m['expired'] is False
+              raw=api(f'actions/artifacts/{aid}/zip');assert hashlib.sha256(raw).hexdigest()==d
+              return zipfile.ZipFile(io.BytesIO(raw))
+          def read(z,name):
+              hits=[p for p in z.namelist() if p.endswith('/'+name) or p==name];assert len(hits)==1,(name,hits)
+              return z.read(hits[0])
+          z=archive(51626430118,17784384588,'d6519eb41d1942eadfdb4b7e206b8a86aed112978056f27b38f0de15ca73e1a7')
+          raw=read(z,'source_manifest.json')
+          assert hashlib.sha256(raw).hexdigest()=='01e7bdeb8bcaf34ee898e322cf20f4479c0e25a9066b40f8cd2446286259f8a8'
+          manifest=json.loads(raw);entries=manifest.get('assets') or manifest['prices'];zero={a:{} for a in assets}
+          for a in assets:
+              data=read(z,a+'_1h.csv');assert hashlib.sha256(data).hexdigest()==entries[a]['canonical_sha256']
+              rows=list(csv.DictReader(io.StringIO(data.decode())))
+              assert len(rows)==27048
+              for i,r in enumerate(rows):
+                  if float(r['quote_volume'])==0:zero[a][i]=r['open_time']
+          pins=[('rd2',51630351008,17785054771,'85df23894511e40e467ef325f59d7f47d54b969d00731f90a2326ff99ae6db58'),
+                ('rd3',51631612664,17785869065,'dd0ef2694bf3491146a80eb10a7bd6f0f590117a12114dd262d1e7c37c61aaf7'),
+                ('rd4',51632609678,17787422088,'9f27fbd2f71f0f54390ef091a22a097686b52bebb2bd3d8f7e0e0dccad6994fc')]
+          reports={}
+          for name,rid,aid,d in pins:
+              reports[name]={};z=archive(rid,aid,d);r=json.loads(read(z,name+'-training.json'))
+              assert r['holdout_accessed'] is False and 'REJECT' in r['decision']
+              for scale,digest in r['ledger_sha256'].items():
+                  raw=gzip.decompress(read(z,name+'_'+scale+'_ledger.jsonl.gz'));assert hashlib.sha256(raw).hexdigest()==digest
+                  rows=[json.loads(l) for l in raw.splitlines()];assert len(rows)==26304
+                  hits=[]
+                  for i,row in enumerate(rows,744):
+                      assert row['index']==i
+                      for a in assets:
+                          if i in zero[a] and abs(row['weights'][a]-row['marked'][a])>1e-12:
+                              hits.append({'asset':a,'index':i,'utc':zero[a][i],'kind':row['kind']})
+                  reports[name][scale]=hits
+          out={'scope':'FROZEN_TRAIN_LEDGER_DIAGNOSTIC_ONLY','zero_volume_hours':zero,'attempted_fill_evidence':reports,'pnl_recomputed':False,'promotion_eligible':False,'holdout_accessed':False,'positive_volume_proves_fill':False}
+          print('V98_ZERO_VOLUME_AUDIT',json.dumps(out,sort_keys=True))
+          Path('/tmp/v98-zero-volume.json').write_text(json.dumps(out,sort_keys=True,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-zero-volume-training-fill-diagnostic
+          path: /tmp/v98-zero-volume.json
+          retention-days: 90
