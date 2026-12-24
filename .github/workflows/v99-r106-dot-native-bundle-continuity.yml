@@ -1,0 +1,84 @@
+name: V99 R106 DOT adjacent hour native source continuity
+on:
+  push:
+    branches: [research/v99-r106-dot-forward-source-gate-20261224]
+    paths:
+      - 'research/v99_r106_dot_adjacent_wake.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  adjacent-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Independently attest baseline run and artifact metadata
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json,os,re
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          wake=json.loads(Path('research/v99_r106_dot_adjacent_wake.json').read_text())
+          run=str(wake['previous_run_id']); artifact=str(wake['previous_artifact_id'])
+          assert re.fullmatch(r'\d{8,15}',run) and re.fullmatch(r'\d{8,15}',artifact)
+          def get(p):
+              req=Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+p,
+                          headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urlopen(req,timeout=20) as rs:return json.load(rs)
+          r=get('/actions/runs/'+run)
+          a=get('/actions/artifacts/'+artifact)
+          assert str(r['id'])==run and r['status']=='completed' and r['conclusion']=='success'
+          assert r['head_branch']=='research/v99-r106-dot-forward-source-gate-20261224'
+          assert str(a['id'])==artifact and str(a['workflow_run']['id'])==run and a['expired'] is False
+          name=a['name']
+          assert name.startswith('v99-r106-dot-native-bundle-') and run in name and re.fullmatch(r'[A-Za-z0-9-]+',name)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write('run='+run+'\nname='+name+'\n')
+          print(json.dumps({'previous_run':run,'artifact_id':artifact,'artifact_name':name,
+                            'status':'ORIGINAL_GITHUB_METADATA_VERIFIED_DATA_ONLY'}))
+          PY
+      - name: Download verified original bundle from baseline run (read only)
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.baseline.outputs.name }}
+          run-id: ${{ steps.baseline.outputs.run }}
+          github-token: ${{ github.token }}
+          path: research_evidence/prior_native_bundle
+      - name: Capture current original market terms and native public evidence
+        run: |
+          set -euo pipefail
+          root=research_evidence/current_native_bundle
+          python -m research.tools.v99_r106_okx_prospective_receipt --out "$root/market"
+          python -m research.tools.v99_r106_okx_terms_asof --out "$root/terms"
+          python -m research.tools.v99_r106_dot_okx_public_evidence --out "$root/native"
+          python -m research.tools.v99_r106_dot_funding_mark_observation --source "$root/native" --out "$root/marks"
+          python -m research.tools.v99_r106_dot_native_bundle_gate --root "$root"
+      - name: Independently compare strictly adjacent hour and original overlap
+        env:
+          PREVIOUS_RUN: ${{ steps.baseline.outputs.run }}
+        run: |
+          python -m research.tools.v99_r106_dot_native_bundle_continuity \
+            --previous research_evidence/prior_native_bundle \
+            --current research_evidence/current_native_bundle \
+            --previous-run "$PREVIOUS_RUN" --current-run "$GITHUB_RUN_ID" \
+            --out research_evidence/current_native_bundle/continuity.json
+      - name: Preserve current data-only bundle and continuity evidence (even failure)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v99-r106-dot-native-bundle-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          retention-days: 90
+          if-no-files-found: error
+          path: research_evidence/current_native_bundle
