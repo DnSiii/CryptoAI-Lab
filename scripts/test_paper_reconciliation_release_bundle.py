@@ -1,6 +1,8 @@
 """Review-only simulated activation/rollback and release-tree integrity test."""
 from __future__ import annotations
 import argparse,copy,hashlib,json,shutil,tempfile
+from datetime import datetime,timedelta
+from paper_reconciliation_activation_contract import activation_documents,suspension_document,POINTER,HEARTBEAT
 from pathlib import Path
 from paper_reconciled_dashboard_input import load_verified_bundle, reconciliation_metadata, _snapshot_bundle
 
@@ -15,7 +17,7 @@ def fail_expected(fn):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("bundle",type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("bundle",type=Path);p.add_argument("--official-before",type=Path,required=True);a=p.parse_args()
     tree=a.bundle/"proposed-tree";review=json.loads((a.bundle/"release_bundle_review_manifest.json").read_text())
     assert review["status"]=="REVIEW_ONLY_RELEASE_BUNDLE_NOT_PUBLISHED"
     assert review["no_pointer_or_heartbeat_in_proposed_tree"]
@@ -23,6 +25,15 @@ def main():
     assert actual==review["proposed_file_sha256"]
     assert not (tree/"reports/reconciled-v1/active.json").exists()
     assert not (tree/"reports/paper_runtime_status.json").exists()
+    now=datetime.fromisoformat(review["preflight"]["freshness_checked_at"])
+    # Test-only pure transaction contract. No Git write or genuine user activation.
+    activation=activation_documents(a.bundle,a.official_before,
+        approval_mode="MANUAL_OWNER_AUTHORIZED_ACTIVATION",approval_run_id="999999",now=now)
+    assert set(activation)=={POINTER,HEARTBEAT}
+    fail_expected(lambda:activation_documents(a.bundle,a.official_before,approval_mode="NONE",approval_run_id="999999",now=now))
+    fail_expected(lambda:activation_documents(a.bundle,a.official_before,approval_mode="EXISTING_ACTIVE_RELEASE_CONTINUATION",approval_run_id="999999",now=now))
+    fail_expected(lambda:activation_documents(a.bundle,a.official_before,approval_mode="MANUAL_OWNER_AUTHORIZED_ACTIVATION",approval_run_id="999999",now=now+timedelta(hours=1)))
+    print("PASS pure activation contract: no unauthorized, unactivated automatic, or stale candidate transaction")
     with tempfile.TemporaryDirectory(prefix="simulated-reconciliation-pointer-never-published-") as folder:
         simulated=Path(folder)/"copy";shutil.copytree(tree,simulated)
         reports=simulated/"reports";pfile=reports/"reconciled-v1/active.json"
@@ -31,13 +42,11 @@ def main():
         assert pointer["status"]=="PROPOSED_NOT_ACTIVE"
         pfile.parent.mkdir(parents=True,exist_ok=True);pfile.write_text(json.dumps(pointer))
         fail_expected(lambda:load_verified_bundle(reports))
-        pointer["status"]="ACTIVE"
-        pfile.write_text(json.dumps(pointer))
+        pointer=json.loads(activation[POINTER])
+        pfile.write_bytes(activation[POINTER])
         # Active pointer without official heartbeat is invalid.
         fail_expected(lambda:load_verified_bundle(reports))
-        runtime={"status":"completed","reconciliation_release_id":pointer["release_id"],
-                 "latest_official_timestamps":{v:pointer["candidate_through"] for v in ("v13","v14","v15","v16","v99")}}
-        (reports/"paper_runtime_status.json").write_text(json.dumps(runtime))
+        (reports/"paper_runtime_status.json").write_bytes(activation[HEARTBEAT])
         view=load_verified_bundle(reports)
         assert view["candidate_through"]==pointer["candidate_through"] and len(view["ledgers"])==8
         assert set(view["browser_views"])==set(view["ledgers"])
@@ -46,7 +55,8 @@ def main():
         assert metadata["status"]=="ACTIVE_RECONCILED" and metadata["source_commit"]=="a"*40
         print("PASS simulated active release with all view hashes and immutable-commit metadata")
         # A rollback only suspends the reader. It never modifies any raw ledger.
-        pointer["status"]="SUSPENDED";pfile.write_text(json.dumps(pointer))
+        fail_expected(lambda:suspension_document(pointer,reason="fixture",owner_authorized=False,workflow_run_id="999999"))
+        pfile.write_bytes(suspension_document(pointer,reason="fixture",owner_authorized=True,workflow_run_id="999999"))
         fail_expected(lambda:load_verified_bundle(reports))
         print("PASS simulated rollback pointer suspends new dashboard builds")
         pointer["status"]="ACTIVE";pfile.write_text(json.dumps(pointer))
