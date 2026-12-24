@@ -1,0 +1,61 @@
+name: V99 R106 DOT preserve original verified TRAIN evidence before expiry
+on:
+  push:
+    branches: [research/v99-r106-dot-cppi-native-train-20261224]
+    paths:
+      - '.github/workflows/v99-r106-dot-train-original-retention.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Assert immutable original artifact metadata
+        run: |
+          python - <<'PY'
+          import urllib.request,os,json
+          req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/artifacts/12530930011',headers={'Authorization':'Bearer '+os.environ['GH_TOKEN']})
+          with urllib.request.urlopen(req,timeout=20) as r:a=json.load(r)
+          assert a['id']==12530930011 and a['workflow_run']['id']==40019588739 and not a['expired']
+          assert a['digest']=='sha256:b5451e0bcacb0f38433589c61a9ce7db1c4fae7cad667c5ffeb1c383ba747204'
+          print('ORIGINAL_TRAIN_ARCHIVE_METADATA_VERIFIED')
+          PY
+      - name: Fetch unchanged original archive and revalidate all four raw page chains
+        run: |
+          gh run download 40019588739 --repo "$GITHUB_REPOSITORY" --name d1-train-four-leg-backfill-40019588739 --dir research_evidence/original
+          python -m research.verification.independent_d1_native_train_receipts research_evidence/original
+      - name: Produce independently hashed manifest of original retained files
+        run: |
+          python - <<'PY'
+          import pathlib,hashlib,json
+          root=pathlib.Path('research_evidence/original')
+          files=sorted(p for p in root.rglob('*') if p.is_file())
+          assert len([p for p in files if p.name.endswith('.raw.json')])==636
+          assert not any(p.is_symlink() for p in files)
+          x={'original_run_id':40019588739,'source_artifact_id':12530930011,
+             'source_zip_digest':'sha256:b5451e0bcacb0f38433589c61a9ce7db1c4fae7cad667c5ffeb1c383ba747204',
+             'original_files':{str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
+             'economic_trials':0,'holdout_accessed':False,'promotion_authorized':False}
+          pathlib.Path('research_evidence/retention_manifest.json').write_text(json.dumps(x,sort_keys=True,indent=2)+'\n')
+          print('ORIGINAL_FILES_RETAINED_WITH_SHA256',len(files))
+          PY
+      - name: Preserve byte-identical original TRAIN sources in same repository artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v99-r106-original-train-retention-${{ github.run_id }}
+          retention-days: 90
+          if-no-files-found: error
+          path: |
+            research_evidence/original/
+            research_evidence/retention_manifest.json
