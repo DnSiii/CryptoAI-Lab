@@ -95,6 +95,7 @@ def rawfile(root,rel,cap=MAX_FILE):
     return p.read_bytes()
 
 def valid_manifest(root,now):
+    need(not any((p/".git").exists() for p in (root.resolve(),*root.resolve().parents)),"PRIVATE_INPUT_INSIDE_GIT_WORKTREE_FORBIDDEN")
     p=root/"manifest.json"
     need(not root.is_symlink() and not p.is_symlink() and p.is_file(),"MISSING_OR_LINKED_MANIFEST")
     need(p.stat().st_size<=2_000_000,"MANIFEST_SIZE_LIMIT")
@@ -192,6 +193,7 @@ def validate(root,now=None):
         need(requested<=received<=asof and received-requested<=timedelta(minutes=10),"RECEIPT_TIME_ORDER_OR_SCOPE")
         need(type(r["page_index"]) is int and 0<=r["page_index"]<=511,"INVALID_PAGE_ORDINAL")
         inst,subtype,limit=validate_query(r,start,end)
+        if r["kind"]!="fee":need(int(requested.timestamp()*1000)>=end,"EXISTING_RECORD_QUERY_MUST_FOLLOW_WINDOW_END")
         rel=r["raw_path"];need(isinstance(rel,str) and rel not in used_paths,"DUPLICATE_RAW_PATH")
         used_paths.add(rel);need(hexstr(r["raw_sha256"],64),"INVALID_RAW_HASH")
         raw=rawfile(root,rel);total+=len(raw);need(total<=MAX_TOTAL,"TOTAL_RAW_BYTES_LIMIT")
