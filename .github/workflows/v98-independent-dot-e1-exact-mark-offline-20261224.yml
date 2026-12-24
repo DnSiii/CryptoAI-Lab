@@ -1,0 +1,59 @@
+name: V98 Offline Exact Mark Schema and Origin Fail Closed
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths:
+      - '.github/workflows/v98-independent-dot-e1-exact-mark-offline-20261224.yml'
+      - 'research/v98_independent/v98_e1_exact_mark_offline_reconciliation_20261224.py'
+      - 'research/v98_independent/test_v98_e1_exact_mark_offline_reconciliation_20261224.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  schema-only:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: research/v98_independent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest -v research.v98_independent.test_v98_e1_exact_mark_offline_reconciliation_20261224
+      - name: Bind exact source-only expected raw event identities, no real captured marks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os,subprocess,zipfile,io
+          from pathlib import Path
+          from research.v98_independent.v98_e1_exact_mark_offline_reconciliation_20261224 import expected_events,reconcile
+          repo=os.environ['GH_REPO'];root=Path('/tmp/v98_independent/exact-offline');root.mkdir(parents=True)
+          api=lambda p:subprocess.check_output(['gh','api',f'repos/{repo}/{p}'])
+          aid=17788215875;h='80e61919be3a04950d382d4d16994d390401b21f25e81b4b87c86a781900e1e5'
+          meta=json.loads(api(f'actions/artifacts/{aid}'));assert meta['digest']=='sha256:'+h and meta['workflow_run']['id']==51634506991 and meta['expired'] is False
+          raw=api(f'actions/artifacts/{aid}/zip');assert hashlib.sha256(raw).hexdigest()==h
+          with zipfile.ZipFile(io.BytesIO(raw)) as z:
+              match=[p for p in z.namelist() if p.endswith('funding-mark-envelope.csv')];assert len(match)==1
+              p=root/'funding-mark-envelope.csv';p.write_bytes(z.read(match[0]))
+          expected=expected_events(p);assert len(expected)==13524
+          offsets=sum(t%3600000!=0 for _,t in expected);maxoffset=max(t%3600000 for _,t in expected)
+          try:reconcile(root,[],expected)
+          except ValueError as exc:assert str(exc)=='EXACT_MISSING_EVENTS'
+          else:raise ValueError('EMPTY_CAPTURE_FAIL_OPEN')
+          result={'expected_raw_events':len(expected),'subsecond_raw_event_offsets':offsets,'max_offset_ms':maxoffset,
+                  'real_capture_pages_supplied':0,'exact_marks_origin_attested':0,'source_gate_pass':False,
+                  'status':'BLOCKED_NO_AUTHORIZED_EXCHANGE_ORIGIN_RAW_CAPTURE','pnl_computed':False,'holdout_accessed':False}
+          print(json.dumps(result,sort_keys=True));(root/'status.json').write_text(json.dumps(result,sort_keys=True,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-exact-mark-offline-source-status
+          path: /tmp/v98_independent/exact-offline/status.json
+          retention-days: 90
