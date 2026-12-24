@@ -234,21 +234,24 @@ def check_economic_gate(metrics,protocol,kind):
     folds=metrics.get("folds",[])
     req(set(scenarios)==set(SCALES) and isinstance(folds,list) and len(folds)==len(boundaries),"METRIC_COST_OR_FOLDS")
     hours=int((utc(end)-utc(start)).total_seconds()/3600)
-    for k,x in scenarios.items():
+    for k in SCALES:
+        x=scenarios[k]
         _metric_cell(x,hours,scale=k,base_pf=1.02,base_days=.5,overall=True,regime_gate=kind!="final")
         if kind in ("training","validation"):
             req(math.isclose(x["initial_equity"],10000.,abs_tol=1e-10),"METRIC_INITIAL_CAPITAL")
     for i,(lo,hi) in enumerate(boundaries):
         f=folds[i]; req(f.get("start_utc")==lo and f.get("end_utc")==hi and set(f.get("scenarios",{}))==set(SCALES),"METRIC_FOLD_CLOCK")
         h=int((utc(hi)-utc(lo)).total_seconds()/3600)
-        for k,x in f["scenarios"].items():
+        for k in SCALES:
+            x=f["scenarios"][k]
             _metric_cell(x,h,scale=k,base_pf=1.,base_days=.5,overall=False,regime_gate=False)
             prior=scenarios[k]["initial_equity"] if i==0 else folds[i-1]["scenarios"][k]["final_equity"]
             req(math.isclose(x["initial_equity"],prior,rel_tol=1e-10),"METRIC_FOLD_EQUITY_LINK")
             if i==len(boundaries)-1:
                 req(math.isclose(x["final_equity"],scenarios[k]["final_equity"],rel_tol=1e-10),"METRIC_TERMINAL_EQUITY_LINK")
     if folds:
-        for k,x in scenarios.items():
+        for k in SCALES:
+            x=scenarios[k]
             pieces=[f["scenarios"][k] for f in folds]
             req(sum(v["positive_days"] for v in pieces)==x["positive_days"],"METRIC_FOLD_POSITIVE_DAYS_RECONCILIATION")
             for field in ("turnover","fees","native_funding"):
