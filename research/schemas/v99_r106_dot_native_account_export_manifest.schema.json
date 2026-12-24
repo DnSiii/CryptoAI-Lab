@@ -1,0 +1,273 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "V99 R106 OKX offline existing-account custody manifest (structural)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "dataset_id",
+    "account_subject_ref",
+    "environment",
+    "source_scope",
+    "window_start_utc",
+    "window_end_exclusive_utc",
+    "as_of_utc",
+    "custody_mode",
+    "owner_authorization_attested",
+    "receipts"
+  ],
+  "properties": {
+    "schema": {
+      "const": "V99_R106_OKX_ACCOUNT_EXPORT_INTAKE_V1"
+    },
+    "dataset_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "account_subject_ref": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "environment": {
+      "enum": [
+        "DEMO",
+        "LIVE"
+      ]
+    },
+    "source_scope": {
+      "enum": [
+        "TRAIN_HISTORICAL",
+        "PROSPECTIVE_NATIVE_SOURCE"
+      ]
+    },
+    "window_start_utc": {
+      "$ref": "#/$defs/utc"
+    },
+    "window_end_exclusive_utc": {
+      "$ref": "#/$defs/utc"
+    },
+    "as_of_utc": {
+      "$ref": "#/$defs/utc"
+    },
+    "custody_mode": {
+      "const": "OWNER_AUTHORIZED_EXISTING_READONLY_EXPORT"
+    },
+    "owner_authorization_attested": {
+      "const": true
+    },
+    "receipts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 512,
+      "items": {
+        "$ref": "#/$defs/receipt"
+      }
+    }
+  },
+  "$defs": {
+    "utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(?:Z|\\+00:00)$"
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "endpoint",
+        "params",
+        "page_index",
+        "raw_path",
+        "raw_sha256",
+        "requested_utc",
+        "received_utc",
+        "account_subject_ref",
+        "environment"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "fee",
+            "fill",
+            "funding_bill"
+          ]
+        },
+        "endpoint": {
+          "enum": [
+            "/api/v5/account/trade-fee",
+            "/api/v5/trade/fills-history",
+            "/api/v5/account/bills",
+            "/api/v5/account/bills-archive"
+          ]
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "instType"
+          ],
+          "properties": {
+            "instType": {
+              "const": "SWAP"
+            },
+            "instFamily": {
+              "enum": [
+                "BTC-USDT",
+                "ETH-USDT",
+                "SOL-USDT",
+                "XRP-USDT",
+                "DOGE-USDT"
+              ]
+            },
+            "instId": {
+              "enum": [
+                "BTC-USDT-SWAP",
+                "ETH-USDT-SWAP",
+                "SOL-USDT-SWAP",
+                "XRP-USDT-SWAP",
+                "DOGE-USDT-SWAP"
+              ]
+            },
+            "begin": {
+              "type": "string",
+              "pattern": "^[0-9]{13}$"
+            },
+            "end": {
+              "type": "string",
+              "pattern": "^[0-9]{13}$"
+            },
+            "limit": {
+              "type": "string",
+              "pattern": "^(?:[1-9]|[1-9][0-9]|100)$"
+            },
+            "ccy": {
+              "const": "USDT"
+            },
+            "subType": {
+              "enum": [
+                "173",
+                "174"
+              ]
+            },
+            "after": {
+              "type": "string",
+              "pattern": "^[0-9]{1,32}$"
+            }
+          }
+        },
+        "page_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 511
+        },
+        "raw_path": {
+          "type": "string",
+          "pattern": "^raw/[A-Za-z0-9_-]{1,80}\\.json$"
+        },
+        "raw_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "requested_utc": {
+          "$ref": "#/$defs/utc"
+        },
+        "received_utc": {
+          "$ref": "#/$defs/utc"
+        },
+        "account_subject_ref": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "environment": {
+          "enum": [
+            "DEMO",
+            "LIVE"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "fee"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "endpoint": {
+                "const": "/api/v5/account/trade-fee"
+              },
+              "page_index": {
+                "const": 0
+              },
+              "params": {
+                "required": [
+                  "instFamily"
+                ],
+                "maxProperties": 2
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "fill"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "endpoint": {
+                "const": "/api/v5/trade/fills-history"
+              },
+              "params": {
+                "required": [
+                  "instId",
+                  "begin",
+                  "end",
+                  "limit"
+                ],
+                "maxProperties": 6
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "funding_bill"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "endpoint": {
+                "enum": [
+                  "/api/v5/account/bills",
+                  "/api/v5/account/bills-archive"
+                ]
+              },
+              "params": {
+                "required": [
+                  "instId",
+                  "begin",
+                  "end",
+                  "limit",
+                  "ccy",
+                  "subType"
+                ],
+                "maxProperties": 8
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
