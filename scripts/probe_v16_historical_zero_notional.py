@@ -54,9 +54,15 @@ def blob(data: bytes) -> str:
     return hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
 
 
-def fetch(ref: str, path: str, expected_blob: str) -> bytes:
-    with urllib.request.urlopen(f"{BASE}/{ref}/{path}", timeout=45) as response:
-        raw = response.read()
+def fetch(ref: str, path: str, expected_blob: str, archive_repo: Path | None = None) -> bytes:
+    if archive_repo is not None:
+        # Read exact Git objects from a repository containing the explicitly fetched
+        # historical commits. Never substitute a newer branch or an approximate file.
+        import subprocess
+        raw=subprocess.check_output(["git","-C",str(archive_repo),"show",f"{ref}:{path}"])
+    else:
+        with urllib.request.urlopen(f"{BASE}/{ref}/{path}", timeout=45) as response:
+            raw = response.read()
     if blob(raw) != expected_blob:
         raise RuntimeError(f"historical artifact hash mismatch: {ref} {path}")
     return raw
@@ -89,6 +95,7 @@ def main() -> None:
     p.add_argument("--historical-code", type=Path, required=True)
     p.add_argument("--reconstructed-canonical", type=Path, required=True)
     p.add_argument("--expected-proof", type=Path, help="Require a second exact replay to match first observed evidence")
+    p.add_argument("--archive-git-repo",type=Path,help="Read historical archive Git objects from a locally fetched checkout")
     args = p.parse_args()
     root=args.historical_code.resolve()
     source_data=args.reconstructed_canonical.resolve()
@@ -115,10 +122,10 @@ def main() -> None:
     if subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()!=c["source"]:
         raise RuntimeError("wrong historical source checkout")
     # Use historical frozen configuration and archive inputs only.
-    old_raw=fetch(c["previous"],"reports/paper_v16_ledger.json",c["previous_blob"])
-    old_state_raw=fetch(c["previous"],"state/paper_v16_state.json",c["state_blob"])
-    final_raw=fetch(c["published"],"reports/paper_v16_ledger.json",c["published_blob"])
-    sync_raw=fetch(c["published"],"reports/paper_data_sync_v13.json",c["sync_blob"])
+    old_raw=fetch(c["previous"],"reports/paper_v16_ledger.json",c["previous_blob"],args.archive_git_repo)
+    old_state_raw=fetch(c["previous"],"state/paper_v16_state.json",c["state_blob"],args.archive_git_repo)
+    final_raw=fetch(c["published"],"reports/paper_v16_ledger.json",c["published_blob"],args.archive_git_repo)
+    sync_raw=fetch(c["published"],"reports/paper_data_sync_v13.json",c["sync_blob"],args.archive_git_repo)
     old, state, archived = json.loads(old_raw), json.loads(old_state_raw), json.loads(final_raw)
     write(root,"reports/published_baseline/paper_v16_ledger.json",old_raw)
     write(root,"reports/published_baseline/paper_v16_state.json",old_state_raw)
