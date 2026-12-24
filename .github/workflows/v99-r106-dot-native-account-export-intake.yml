@@ -35,7 +35,10 @@ jobs:
           for n in ast.walk(ast.parse(p.read_text())):
               if isinstance(n,ast.Import): imports.update(v.name.split('.')[0] for v in n.names)
               elif isinstance(n,ast.ImportFrom): imports.add(n.module.split('.')[0])
-          assert imports<= {'__future__','argparse','hashlib','json','re','sys','collections','datetime','decimal','pathlib'}
+          assert imports<= {'__future__','argparse','hashlib','json','os','re','sys','collections','datetime','decimal','pathlib'}
+          for node in ast.walk(ast.parse(p.read_text())):
+              if isinstance(node,ast.Attribute) and isinstance(node.value,ast.Name) and node.value.id=='os':
+                  assert node.attr in {'open','fdopen','O_WRONLY','O_CREAT','O_EXCL'}
           print('OFFLINE_INTAKE_STATIC_NO_NETWORK_CLIENT_IMPORTS')
           PY
       - name: Synthetic structural negative controls only, no private data or economics
