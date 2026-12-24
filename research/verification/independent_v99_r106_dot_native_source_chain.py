@@ -53,21 +53,58 @@ def main(root,registry_path,out):
     # Direct N-way overlap may naturally become empty as source windows roll.
     # No inference about events outside actual overlap. All adjacent pairs must pass.
     bar_count=rate_count=mark_count=0
+    market_union=market_repeated=market_duplicate_observations=0
+    actual_rate_union=actual_rate_repeated=mark_event_union=mark_event_repeated=0
+    capture_close_grid_verified=0
     for inst in okx.INSTS:
         bm=[m["instruments"][inst]["confirmed_bars"] for m in markets]
         common=set.intersection(*(set(m) for m in bm));assert all(a[k]==bm[0][k] for a in bm for k in common)
         bar_count+=len(common)
+        # Unlike the all-way intersection, union/repetition audit remains informative
+        # when original receipt windows roll. Never generate any missing row.
+        union={};seen={}
+        for m in bm:
+            for ts,original in m.items():
+                if ts in union:assert union[ts]==original
+                else:union[ts]=original
+                seen[ts]=seen.get(ts,0)+1
+        market_union+=len(union);market_repeated+=sum(n>=2 for n in seen.values())
+        market_duplicate_observations+=sum(n-1 for n in seen.values())
+        closes={okx.as_utc(t)+timedelta(hours=1) for t in union}
+        for b in bs:
+            assert okx.as_utc(b["latest_market_close_utc"]) in closes
+            capture_close_grid_verified+=1
         rm=[{x["funding_time_utc"]:x["actual_public_rate"] for x in n["symbols"][inst]["actual_rates"]} for n in rates]
         common=set.intersection(*(set(m) for m in rm));assert all(a[k]==rm[0][k] for a in rm for k in common)
         rate_count+=len(common)
+        runion={};rseen={}
+        for m in rm:
+            for t,v in m.items():
+                if t in runion:assert runion[t]==v
+                else:runion[t]=v
+                rseen[t]=rseen.get(t,0)+1
+        actual_rate_union+=len(runion);actual_rate_repeated+=sum(n>=2 for n in rseen.values())
         ev=[m["symbols"][inst] for m in mrks]
         if len({x["event"]["funding_time_utc"] for x in ev})==1:
             assert all(x["mark"]==ev[0]["mark"] for x in ev);mark_count+=1
+        munion={};mseen={}
+        for x in ev:
+            t=x["event"]["funding_time_utc"]
+            if t in munion:assert munion[t]==x["mark"]
+            else:munion[t]=x["mark"]
+            mseen[t]=mseen.get(t,0)+1
+        mark_event_union+=len(munion);mark_event_repeated+=sum(n>=2 for n in mseen.values())
     report=dict(status="DATA_ONLY_CONSECUTIVE_NATIVE_SOURCE_CHAIN_OBSERVED",run_ids=runs,capture_buckets=expected,bundle_manifest_sha256=hashes,
                 original_artifact_registry_sha256=hashlib.sha256(Path(registry_path).read_bytes()).hexdigest(),
                 independently_reproduced_pair_reports=len(pairs),consecutive_distinct_native_source_hours=len(rows),
                 all_way_stable_market_observations=bar_count,all_way_stable_actual_public_rate_observations=rate_count,
                 all_way_stable_repeated_funding_mark_minute_events=mark_count,
+                distinct_original_confirmed_market_bars_in_union=market_union,market_bars_observed_in_multiple_captures=market_repeated,
+                duplicate_market_observations_checked_across_chain=market_duplicate_observations,
+                actual_source_capture_close_grid_leg_hours_observed=capture_close_grid_verified,
+                distinct_original_public_rate_events_in_union=actual_rate_union,rate_events_observed_in_multiple_captures=actual_rate_repeated,
+                distinct_original_mark_minute_events_in_union=mark_event_union,mark_events_observed_in_multiple_captures=mark_event_repeated,
+                no_missing_rows_synthesized=True,
                 latest_source_close_utc=bs[-1]["latest_market_close_utc"],earliest_future_decision_utc=bs[-1]["earliest_future_decision_utc"],
                 exchange_sequence_continuity_proven=False,native_account_fee_tier_authenticated=False,position_funding_cashflow_authenticated=False,
                 exact_settlement_mark_authenticated=False,executed_fills_authenticated=False,economic_trials=0,new_financial_epoch_created=False,holdout_accessed=False,
