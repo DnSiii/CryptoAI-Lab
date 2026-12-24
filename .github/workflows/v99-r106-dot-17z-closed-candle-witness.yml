@@ -19,22 +19,22 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
-      - name: Fetch original official native candles and venue clocks, require closed 20Z across five contracts
+      - name: Fetch original official native candles and venue clocks, require closed 21Z across five contracts
         run: |
-          python -m research.tools.v99_r106_okx_prospective_receipt --out research_evidence/closure_20z
+          python -m research.tools.v99_r106_okx_prospective_receipt --out research_evidence/closure_21z
           python - <<'PY'
           import json
           from pathlib import Path
           from research.tools import v99_r106_okx_multihour_continuity as c
-          root=Path('research_evidence/closure_20z')
+          root=Path('research_evidence/closure_21z')
           d=c.load(root)
           closes={x['latest_close'] for x in d['instruments'].values()}
-          assert closes=={'2026-12-24T20:00:00+00:00'},closes
-          print('OFFICIAL_20Z_CLOSED_CANDLE_ALL_FIVE_RAW_VERIFIED',d['manifest']['last_received_utc'])
+          assert closes=={'2026-12-24T21:00:00+00:00'},closes
+          print('OFFICIAL_21Z_CLOSED_CANDLE_ALL_FIVE_RAW_VERIFIED',d['manifest']['last_received_utc'])
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: v99-r106-dot-closure-20z-${{ github.run_id }}
-          path: research_evidence/closure_20z
+          name: v99-r106-dot-closure-21z-${{ github.run_id }}
+          path: research_evidence/closure_21z
           retention-days: 90
           if-no-files-found: error
