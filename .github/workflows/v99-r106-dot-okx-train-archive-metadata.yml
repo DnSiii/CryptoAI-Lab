@@ -1,0 +1,32 @@
+name: V99 R106 DOT current official OKX archive metadata TRAIN coverage
+on:
+  push:
+    branches: [research/v99-r106-dot-cppi-native-train-20261224]
+    paths:
+      - '.github/workflows/v99-r106-dot-okx-train-archive-metadata.yml'
+      - 'research/tools/v99_r106_dot_okx_train_archive_metadata.py'
+permissions:
+  contents: read
+jobs:
+  metadata-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Query 15 bounded public TRAIN month listing metadata requests, no payload download
+        run: python -m research.tools.v99_r106_dot_okx_train_archive_metadata --out research_evidence/train_archive_metadata
+      - name: Preserve original listing bytes and explicit coverage gaps (not financial data)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v99-r106-dot-okx-train-archive-metadata-${{ github.run_id }}
+          path: research_evidence/train_archive_metadata
+          retention-days: 90
+          if-no-files-found: error
