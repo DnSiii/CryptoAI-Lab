@@ -26,7 +26,8 @@ def jbytes(value:dict)->bytes:return (json.dumps(value,ensure_ascii=False,indent
 
 
 def activation_documents(bundle: Path, official: Path, *,
-                         approval_mode: str, approval_run_id: str, now: datetime) -> dict[str,bytes]:
+                         approval_mode: str, approval_run_id: str, now: datetime,
+                         allow_automatic_continuation: bool = False) -> dict[str,bytes]:
     """Return proposed exact pointer and heartbeat bytes after authorization, without writing."""
     if approval_mode not in {"MANUAL_OWNER_AUTHORIZED_ACTIVATION","EXISTING_ACTIVE_RELEASE_CONTINUATION"}:
         raise RuntimeError("explicit owner-authorized activation or verified active continuation is required")
@@ -43,7 +44,8 @@ def activation_documents(bundle: Path, official: Path, *,
     gate_bytes=(bundle/"candidate_gate.json").read_bytes()
     pointer_bytes=(bundle/"proposed_active_pointer.json").read_bytes()
     heartbeat_bytes=(bundle/"proposed_heartbeat.json").read_bytes()
-    for raw,name in ((gate_bytes,"candidate_gate_sha256"),(pointer_bytes,"pointer_proposal_sha256"),(heartbeat_bytes,"heartbeat_proposal_sha256")):
+    rollback_bytes=(bundle/"proposed_rollback.json").read_bytes()
+    for raw,name in ((gate_bytes,"candidate_gate_sha256"),(pointer_bytes,"pointer_proposal_sha256"),(heartbeat_bytes,"heartbeat_proposal_sha256"),(rollback_bytes,"rollback_proposal_sha256")):
         if sha(raw)!=review[name]:
             raise RuntimeError(f"review proposal hash mismatch: {name}")
     gate=json.loads(gate_bytes)
@@ -70,11 +72,17 @@ def activation_documents(bundle: Path, official: Path, *,
             raise RuntimeError(f"official canonical baseline advanced or changed: {v}")
         verify(json.loads(old),json.loads(new))
     official_pointer=official/POINTER
+    rollback=json.loads(rollback_bytes)
+    if (official_pointer.is_file()!=rollback["prior_active_pointer_present"]
+            or (official_pointer.is_file() and sha(official_pointer.read_bytes())!=rollback["prior_active_pointer_sha256"])):
+        raise RuntimeError("active pointer changed during review; do not override a newer activation or suspension")
+    prior=json.loads(official_pointer.read_text()) if official_pointer.is_file() else {}
     if approval_mode=="EXISTING_ACTIVE_RELEASE_CONTINUATION":
-        if load_verified_bundle(official/"reports") is None:
-            raise RuntimeError("automatic continuation requires an existing verified active release")
+        if load_verified_bundle(official/"reports") is None or prior.get("automatic_continuation_owner_authorized") is not True:
+            raise RuntimeError("automatic continuation requires a verified active release with ongoing owner authorization")
+        allow_automatic_continuation=True
     elif official_pointer.exists():
-        status=json.loads(official_pointer.read_text()).get("status")
+        status=prior.get("status")
         if status=="ACTIVE":
             load_verified_bundle(official/"reports")
         elif status!="SUSPENDED":
@@ -89,6 +97,7 @@ def activation_documents(bundle: Path, official: Path, *,
         raise RuntimeError("release manifest/proposal binding differs")
     pointer.update(status="ACTIVE",activation_mode=approval_mode,activation_workflow_run_id=approval_run_id,
                    activated_at_utc=now.astimezone(timezone.utc).isoformat(),
+                   automatic_continuation_owner_authorized=allow_automatic_continuation is True,
                    note="Verified reconciled paper read view. Canonical original history remains append only.")
     heartbeat={"schema_version":1,"status":"completed",
                "heartbeat_at_utc":now.astimezone(timezone.utc).isoformat(),
