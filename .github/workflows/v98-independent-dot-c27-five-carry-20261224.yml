@@ -1,0 +1,65 @@
+name: V98 Independent Five-Cost Training Carry Export
+on:
+  push:
+    branches: [research/v98-independent-dot-audit-20261224]
+    paths:
+      - '.github/workflows/v98-independent-dot-c27-five-carry-20261224.yml'
+      - 'research/v98_independent/v98_c27_five_cost_checkpoint_export_20261224.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  training-only:
+    if: github.ref == 'refs/heads/research/v98-independent-dot-audit-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: research/v98_independent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify pinned successful audit and restored training artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os,subprocess,zipfile
+          from pathlib import Path
+          base=Path('/tmp/v98_independent/pinned');base.mkdir(parents=True)
+          repo=os.environ['GH_REPO']
+          def api(path): return subprocess.check_output(['gh','api',f'repos/{repo}/{path}'])
+          run=json.loads(api('actions/runs/51626430118'))
+          assert run['conclusion']=='success' and run['head_sha']=='23ba0c4d3278e2c2997d7fe03c34b5f71b6c2bbd'
+          for asset,aid,digest in [
+              ('source',17784384588,'d6519eb41d1942eadfdb4b7e206b8a86aed112978056f27b38f0de15ca73e1a7'),
+              ('audit',17784148732,'b76106edfc7f5ef337dae2fe889e22a9c8537710fbb5c8e1c48332437a245e36')]:
+              info=json.loads(api(f'actions/artifacts/{aid}'))
+              assert info['expired'] is False and info['workflow_run']['id']==51626430118
+              assert info['digest']=='sha256:'+digest
+              raw=api(f'actions/artifacts/{aid}/zip')
+              assert hashlib.sha256(raw).hexdigest()==digest,'ARCHIVE_DIGEST_MISMATCH'
+              root=base/asset;root.mkdir()
+              archive=root/'proof.zip';archive.write_bytes(raw)
+              with zipfile.ZipFile(archive) as z:
+                  assert all((root/item.filename).resolve().is_relative_to(root.resolve()) for item in z.infolist())
+                  z.extractall(root)
+          p=list((base/'source').rglob('source_manifest.json'))
+          f=list((base/'source').rglob('funding_manifest.json'))
+          a=list((base/'audit').rglob('independent_dot_audit.json'))
+          assert len(p)==len(f)==len(a)==1
+          (base/'paths.env').write_text(f'PRICES={p[0].parent}\nMANIFEST={p[0]}\nFUNDING={f[0].parent}\nAUDIT={a[0]}\n')
+          PY
+          cat /tmp/v98_independent/pinned/paths.env >> "$GITHUB_ENV"
+      - name: Reconstruct five separate carries and compare to verified historical evidence
+        run: python -m research.v98_independent.v98_c27_five_cost_checkpoint_export_20261224 --prices "$PRICES" --manifest "$MANIFEST" --funding "$FUNDING" --audit "$AUDIT" --output /tmp/v98_independent/carry
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v98-independent-dot-five-training-carries-${{ github.run_id }}
+          path: /tmp/v98_independent/carry
+          retention-days: 90
