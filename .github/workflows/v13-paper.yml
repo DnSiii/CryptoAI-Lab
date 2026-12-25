@@ -25,6 +25,9 @@ concurrency:
 
 jobs:
   paper:
+    # Owner-approved temporary containment: prevent public market-data artifact generation during private migration.
+    # Preserve the original workflow and all historical data; remove this guard only after verified rights/custody.
+    if: ${{ false }}
     name: Public-data paper cycle
     runs-on: ubuntu-latest
     timeout-minutes: 180
