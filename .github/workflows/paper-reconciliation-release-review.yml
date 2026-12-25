@@ -42,7 +42,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17829830902/zip" > "$RUNNER_TEMP/release-input.zip"
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17832591087/zip" > "$RUNNER_TEMP/release-input.zip"
           python - <<'PY'
           import os,stat,zipfile
           from pathlib import Path,PurePosixPath
@@ -64,7 +64,7 @@ jobs:
             --code-root . --proof-baseline-root archived-proof --official-root official-before \
             --candidate-root "$RUNNER_TEMP/release-candidate-input" --evidence-root research/paper_reconciliation_20261224 \
             --output "$RUNNER_TEMP/release-review" --expected-official-head 9b4508774e071565e61581dd0648cce70936905b \
-            --source-run 51735817155 --source-artifact 17829830902
+            --source-run 51743740172 --source-artifact 17832591087
       - name: Test simulated dashboard activation and suspended rollback with no real pointer or heartbeat write
         run: python scripts/test_paper_reconciliation_release_bundle.py "$RUNNER_TEMP/release-review" --official-before official-before
       - name: Browser ledger reader tests and code syntax checks
