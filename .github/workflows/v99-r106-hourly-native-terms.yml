@@ -18,7 +18,8 @@ concurrency:
 
 jobs:
   first-party-terms-only:
-    if: github.repository == 'DnSiii/CryptoAI-Lab'
+    # Owner-approved temporary public-data containment; original condition: github.repository == 'DnSiii/CryptoAI-Lab'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
