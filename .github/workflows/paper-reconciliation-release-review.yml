@@ -28,7 +28,7 @@ jobs:
       - name: Check out observed current official paper head without write credentials
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 4c4034b88e5ec4d612377f2e10fb9571e287823d
+          ref: a8a9c1b72dc4c7687a77b28f0759f451623529e7
           path: official-before
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
@@ -42,7 +42,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17801647775/zip" > "$RUNNER_TEMP/release-input.zip"
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/17810813909/zip" > "$RUNNER_TEMP/release-input.zip"
           python - <<'PY'
           import os,stat,zipfile
           from pathlib import Path,PurePosixPath
@@ -63,8 +63,8 @@ jobs:
           python scripts/build_paper_reconciliation_release_bundle.py \
             --code-root . --proof-baseline-root archived-proof --official-root official-before \
             --candidate-root "$RUNNER_TEMP/release-candidate-input" --evidence-root research/paper_reconciliation_20261224 \
-            --output "$RUNNER_TEMP/release-review" --expected-official-head 4c4034b88e5ec4d612377f2e10fb9571e287823d \
-            --source-run 51666768084 --source-artifact 17801647775
+            --output "$RUNNER_TEMP/release-review" --expected-official-head a8a9c1b72dc4c7687a77b28f0759f451623529e7 \
+            --source-run 51691370720 --source-artifact 17810813909
       - name: Test simulated dashboard activation and suspended rollback with no real pointer or heartbeat write
         run: python scripts/test_paper_reconciliation_release_bundle.py "$RUNNER_TEMP/release-review" --official-before official-before
       - name: Browser ledger reader tests and code syntax checks
