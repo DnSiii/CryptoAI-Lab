@@ -21,7 +21,8 @@ concurrency:
 
 jobs:
   paper:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # Owner-approved temporary public-data containment; original condition: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
