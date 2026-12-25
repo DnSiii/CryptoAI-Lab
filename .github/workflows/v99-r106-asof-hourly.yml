@@ -20,7 +20,8 @@ concurrency:
 
 jobs:
   market-hourly:
-    if: github.event_name != 'schedule' || github.event.schedule == '27 * * * *'
+    # Owner-approved temporary public-data containment; original condition: github.event_name != 'schedule' || github.event.schedule == '27 * * * *'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -149,7 +150,8 @@ jobs:
         run: exit 1
 
   terms-hourly:
-    if: github.event_name != 'schedule' || github.event.schedule == '39 * * * *'
+    # Owner-approved temporary public-data containment; original condition: github.event_name != 'schedule' || github.event.schedule == '39 * * * *'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
