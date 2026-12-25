@@ -20,6 +20,8 @@ concurrency:
 
 jobs:
   recover-if-stale:
+    # Owner-approved temporary containment: do not redispatch public data workflows.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
