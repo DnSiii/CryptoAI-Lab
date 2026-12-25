@@ -1,0 +1,10 @@
+# Native source segment gap, 2026-12-25 00Z
+
+Original branch research/v99-r106-dot-forward-source-gate-20261224 registry remains six genuine 16–21Z captures, blob 7ceae9b8a425d1f8d1aaf8cbd69fe946e9142da4. Missing contemporaneous 22Z and 23Z source acquisitions. Never backfill or bridge 21Z→00Z. No claim about missing market candles; it is a missing capture gap.
+
+Separate branch research/v99-r106-dot-forward-source-segment-20261225-00z:
+- Witness [51691152610](https://github.com/DnSiii/CryptoAI-Lab/actions/runs/51691152610) SUCCESS all five 00Z candles official raw confirmed at 00:06:00.049903Z; artifact 17810742056.
+- New single DATA_ONLY anchor [51691241863](https://github.com/DnSiii/CryptoAI-Lab/actions/runs/51691241863) SUCCESS capture 00:06:47.381065Z; artifact 17811235861, ZIP SHA256 91a604ebacd46d27d2054890445d27594cc64d13fb2c2123308b649e6d678870. Earliest possible causal source eligibility 02Z, not financial eligibility.
+- Independent [51691371860](https://github.com/DnSiii/CryptoAI-Lab/actions/runs/51691371860) SUCCESS revalidated raw and manifest bb3256981bc08f4693536ddb1c9a4776e97fea2f53560ef1e3405df78d7505cc. New separate registry research/v99_r106_dot_segment_00z_registry.json contains one row only. No adjacency.
+- Next actual 01Z, witness first: update workflow .github/workflows/v99-r106-dot-segment-00z-witness.yml from 00Z to 01Z, exact date 2026-12-25. After confirmed raw official close and no already-running capture, **create once** research/v99_r106_dot_segment_00z_adjacent_wake.json (currently absent) with {"previous_run_id":"51691241863","previous_artifact_id":"17811235861"}. Prepared workflow .github/workflows/v99-r106-dot-segment-00z-continuity.yml accepts same segment only. If PASS append verified exact new row to new registry; separate segment audit workflow triggers then. If gap again, do not advance or reinterpret missed hours.
+- NO financial epoch, economic trials, fee/fill/position inference, real orders, promotion, holdout or paper/main/Frozen modifications.
