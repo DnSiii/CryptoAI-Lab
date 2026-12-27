@@ -18,7 +18,8 @@ concurrency:
 
 jobs:
   paired-source-only:
-    if: github.repository == 'DnSiii/CryptoAI-Lab'
+    # Hold public redistribution of source-derived OKX funding values pending private custody and rights verification.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
