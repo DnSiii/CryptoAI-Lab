@@ -20,7 +20,9 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # Private migration: pause automatic public paper dashboard publication until licensed private custody and publication rights are verified.
+    # Previous condition: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
