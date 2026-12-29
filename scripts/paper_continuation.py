@@ -5,6 +5,7 @@ import copy
 from dataclasses import replace
 from pathlib import Path
 import json
+import math
 
 import numpy as np
 import pandas as pd
@@ -187,8 +188,8 @@ def merge_ledger(old, segment, execution_state):
     return new
 
 
-def _admit_v99_checkpoint(checkpoint, cutoff):
-    """Reject contradictory durable time/schedule evidence before replay."""
+def _admit_v99_checkpoint(checkpoint, cutoff, old, weight):
+    """Reject contradictory durable time/schedule/capital evidence before replay."""
     if not isinstance(checkpoint, dict):
         raise RuntimeError('V99 checkpoint must be a mapping')
     for label, value in (
@@ -209,6 +210,39 @@ def _admit_v99_checkpoint(checkpoint, cutoff):
             or not isinstance(next_rebalance, (int, np.integer))
             or not 1 <= next_rebalance <= 720):
         raise RuntimeError('V99 checkpoint next_rebalance must be an integer within 1..720 hours')
+
+    def finite_number(value, label):
+        if (isinstance(value, (bool, np.bool_))
+                or not isinstance(value, (int, float, np.integer, np.floating))):
+            raise RuntimeError(f'V99 checkpoint invalid {label}')
+        try:
+            number = float(value)
+        except (ValueError, OverflowError) as exc:
+            raise RuntimeError(f'V99 checkpoint invalid {label}') from exc
+        if not math.isfinite(number):
+            raise RuntimeError(f'V99 checkpoint invalid {label}')
+        return number
+
+    pc = finite_number(checkpoint.get('parent_capital'), 'parent capital')
+    sc = finite_number(checkpoint.get('satellite_capital'), 'satellite capital')
+    total = pc + sc
+    if pc < 0 or sc < 0 or not np.isfinite(total) or total <= 0:
+        raise RuntimeError('V99 checkpoint invalid sleeve capital allocation')
+    # The published realized weight is rounded to eight decimals; permit only
+    # half a unit of that precision plus floating-point roundoff, not a new split.
+    if not np.isfinite(weight) or not 0 <= weight <= 1 or abs(sc / total - weight) > 5e-9 + 1e-15:
+        raise RuntimeError('V99 checkpoint capital allocation differs from published sleeve weight')
+
+    # The published currency values are rounded to cents. Reconcile the exact
+    # normalized checkpoint against BOTH independent published representations.
+    base = finite_number(old.get('base_capital_brl'), 'publication base capital')
+    if base <= 0 or not np.isfinite(total * base):
+        raise RuntimeError('V99 checkpoint invalid normalized capital')
+    published = total * base
+    for value in (old['equity_curve'][-1].get('capital_brl'), old['summary'].get('current_capital_brl')):
+        amount = finite_number(value, 'publication cutoff capital')
+        if abs(published - amount) > 0.005 + max(1e-9, 8 * math.ulp(amount)):
+            raise RuntimeError('V99 checkpoint aggregate capital differs from published cutoff capital')
 
 
 def continue_frozen(data, frozen, old, previous, execution):
@@ -237,7 +271,7 @@ def continue_frozen(data, frozen, old, previous, execution):
                       'parent_capital': total*(1-weight), 'satellite_capital': total*weight,
                       'next_rebalance': (int(data.close.index.get_loc(cutoff))//720+1)*720-int(data.close.index.get_loc(cutoff)),
                       'migration': 'Legacy V99 sleeve allocations inferred from published aggregate positions and parent checkpoint; missing guard internals reconstructed.'}
-    _admit_v99_checkpoint(checkpoint, cutoff)
+    _admit_v99_checkpoint(checkpoint, cutoff, old, weight)
     parent = resume_tail(data, frozen.parent_result.requested_targets, frozen.parent_result, checkpoint['parent'], checkpoint['parent'].get('next_target'))
     satellite = resume_tail(data, frozen.satellite_result.requested_targets, frozen.satellite_result, checkpoint['satellite'], checkpoint['satellite'].get('next_target'))
     idx = parent.equity.index

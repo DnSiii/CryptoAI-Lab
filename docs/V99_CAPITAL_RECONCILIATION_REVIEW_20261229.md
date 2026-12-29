@@ -1,0 +1,5 @@
+# V99 checkpoint capital reconciliation — synthetic-only review
+
+A same-timestamp checkpoint with valid rebalance countdown could silently change the capital split between parent and satellite or scale both sleeves without changing their relative allocation. The first altered subsequent synthetic equity; the second changed the resumed cutoff equity. These are synthetic reproduction cases, not evidence about published historical checkpoint correctness.
+
+The candidate rejects nonfinite, nonnumeric, negative or nonpositive-total capital; reconciles allocation to the eight-decimal published sleeve weight; and checks normalized capital against the cent-rounded final equity row and summary before either sleeve resumes. No recovery assumptions, strategy tuning, trading, native market data, real P&L or deployment. Earlier timestamps and countdown guards remain intact. The deterministic synthetic regression exercises 12 malformed allocations/capital publications, a genuine nonzero rounded allocation, continuation and restart equivalence at tolerance 1e-12; earlier checkpoint tests and composite equivalence were rerun.
