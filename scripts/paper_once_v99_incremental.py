@@ -26,7 +26,62 @@ def load_state(candidate: dict) -> dict | None:
     if not STATE_PATH.exists():
         return None
     value = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-    return value if value.get("candidate_version") == candidate["version"] else None
+    if not isinstance(value, dict):
+        raise RuntimeError("V99 published state must be a mapping; do not restart")
+    if value.get("candidate_version") != candidate["version"]:
+        raise RuntimeError("V99 published state candidate version mismatch; do not restart")
+    return value
+
+
+def _load_writer_ledger() -> dict | None:
+    """Read the authoritative ledger; only absence permits initialization."""
+    # Match paper_continuation.baseline's preserved-first precedence without
+    # conflating an existing JSON null with a missing publication file.
+    preserved = PROJECT / "reports" / "published_baseline" / LEDGER_PATH.name
+    source = preserved if preserved.exists() else LEDGER_PATH
+    if not source.exists():
+        return None
+    value = json.loads(source.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise RuntimeError("V99 published ledger must be a mapping; do not restart")
+    return value
+
+
+def _admit_writer_history(candidate: dict, previous, old) -> None:
+    """A fresh paper run must not silently replace one half of a publication."""
+    if previous is None and old is None:
+        return
+    if previous is None or old is None:
+        raise RuntimeError("V99 published state and ledger must both exist; do not restart")
+    if not isinstance(old, dict) or not isinstance(old.get("equity_curve"), list) or not old["equity_curve"]:
+        raise RuntimeError("V99 published ledger missing its equity history; do not restart")
+    for label, item in (("state", previous), ("ledger", old)):
+        if item.get("candidate") != candidate["name"] or item.get("candidate_version") != candidate["version"]:
+            raise RuntimeError(f"V99 published {label} candidate identity mismatch; do not restart")
+        if item.get("mode") != "PAPER_ONLY" or item.get("track") != "v99":
+            raise RuntimeError(f"V99 published {label} mode or track mismatch; do not restart")
+
+    def timestamp(item, key):
+        try:
+            value = pd.Timestamp(item.get(key))
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise RuntimeError(f"V99 published history invalid {key}") from exc
+        if pd.isna(value) or value.tz is None:
+            raise RuntimeError(f"V99 published history invalid {key}")
+        return value
+
+    start = timestamp(old, "paper_start_after_timestamp")
+    cutoff = timestamp(old, "latest_data_timestamp")
+    if start > cutoff or timestamp(previous, "paper_start_after_timestamp") != start or timestamp(previous, "latest_data_timestamp") != cutoff:
+        raise RuntimeError("V99 published state/ledger boundary mismatch; do not restart")
+    if timestamp(old["equity_curve"][0], "timestamp") != start or timestamp(old["equity_curve"][-1], "timestamp") != cutoff:
+        raise RuntimeError("V99 published ledger curve boundaries mismatch; do not restart")
+    if old.get("base_capital_brl") != candidate["paper"]["initial_capital_brl"]:
+        raise RuntimeError("V99 published ledger base capital mismatch; do not restart")
+    # First initialization serializes a null checkpoint only in state and omits
+    # it from the ledger. Once durable evidence exists, both must agree.
+    if old.get("execution_checkpoint") != previous.get("execution_checkpoint"):
+        raise RuntimeError("V99 published state/ledger checkpoint mismatch; do not restart")
 
 
 def load_execution(parent: dict) -> dict:
@@ -133,9 +188,14 @@ def main() -> None:
     if candidate.get("strict_research_gate") != "BACKTEST_VALIDATED_FORWARD_PENDING":
         raise RuntimeError("V99 frozen forward status is inconsistent")
 
+    from paper_continuation import continue_frozen
+    previous = load_state(candidate)
+    old = _load_writer_ledger()
+    _admit_writer_history(candidate, previous, old)
     data, frozen, parent, quarantined = build_v99(candidate)
     latest = data.close.index[-1]
-    previous = load_state(candidate)
+    if old is not None and latest < pd.Timestamp(old["latest_data_timestamp"]):
+        raise RuntimeError("V99 market data ends before the published cutoff; do not restart")
     initialized_at = (
         pd.Timestamp(previous["initialized_at_utc"])
         if previous
@@ -146,9 +206,7 @@ def main() -> None:
         if previous
         else latest
     )
-    from paper_continuation import baseline, continue_frozen
-    old = baseline(LEDGER_PATH)
-    if old is not None and old.get("equity_curve"):
+    if old is not None:
         frozen = continue_frozen(data, frozen, old, previous or {}, load_execution(parent))
     ledger = _ledger(candidate, frozen, paper_start, latest)
     if old is not None:
