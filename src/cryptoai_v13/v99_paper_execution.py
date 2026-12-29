@@ -7,6 +7,7 @@ import pandas as pd
 
 from .paper_execution import BacktestResult, exact_fast, screen
 from .v99 import V99AsymmetricSpec, _cap_gross
+from .v99_composite_admission import CompositeAdmissionError, admit_composite_inputs
 from .v99_r4 import V99R4ControlSpec, _sparse_side_shock
 from .v99_r5 import asymmetric_v99_targets_r5
 
@@ -112,6 +113,7 @@ def combine_dynamic_results(
     rebalance_hours: int = FROZEN_REBALANCE_HOURS,
     transfer_cost_per_side: float = 0.0,
 ) -> tuple[pd.Series, pd.Series, pd.DataFrame, float]:
+    admit_composite_inputs(parent_result, satellite_result, target_satellite, rebalance_hours, transfer_cost_per_side)
     aligned = pd.concat(
         [
             parent_result.equity.rename("parent"),
@@ -136,21 +138,24 @@ def combine_dynamic_results(
         parent_capital *= 1.0 + float(parent_returns.iloc[i])
         satellite_capital *= 1.0 + float(satellite_returns.iloc[i])
         total = parent_capital + satellite_capital
-        if total <= 0.0:
-            equity.iloc[i:] = 0.0
-            weight.iloc[i:] = 0.0
-            break
+        if not np.isfinite(total) or total <= 0.0:
+            raise CompositeAdmissionError("nonfinite or exhausted composite capital; review required")
         if i % int(rebalance_hours) == 0:
             wanted = float(desired.iloc[i])
             current = satellite_capital / total
             moved = abs(current - wanted)
             cost = total * moved * 2.0 * float(transfer_cost_per_side)
+            if not np.isfinite(cost) or cost >= total:
+                raise CompositeAdmissionError("transfer cost exhausted composite capital")
             transfer_cost_total += cost
-            total = max(0.0, total - cost)
+            total -= cost
             satellite_capital = total * wanted
             parent_capital = total * (1.0 - wanted)
         equity.iloc[i] = parent_capital + satellite_capital
-        weight.iloc[i] = satellite_capital / max(parent_capital + satellite_capital, 1e-12)
+        total_after = parent_capital + satellite_capital
+        if not np.isfinite(total_after) or total_after <= 0.0:
+            raise CompositeAdmissionError("invalid post-transfer capital")
+        weight.iloc[i] = satellite_capital / total_after
 
     equity = equity.ffill().fillna(1.0)
     weight = weight.ffill().fillna(0.0)
@@ -160,6 +165,9 @@ def combine_dynamic_results(
     positions = parent_positions.mul(1.0 - weight, axis=0).add(
         satellite_positions.mul(weight, axis=0), fill_value=0.0
     )
+    if not (np.isfinite(equity.to_numpy()).all() and np.isfinite(weight.to_numpy()).all()
+            and np.isfinite(positions.to_numpy()).all() and np.isfinite(transfer_cost_total)):
+        raise CompositeAdmissionError("nonfinite composite output")
     return equity, weight, positions, float(transfer_cost_total)
 
 
