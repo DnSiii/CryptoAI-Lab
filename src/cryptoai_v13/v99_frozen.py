@@ -7,7 +7,7 @@ import pandas as pd
 
 from .backtest import BacktestResult, exact_fast, screen
 from .v99 import V99AsymmetricSpec, _cap_gross
-from .v99_composite_admission import CompositeAdmissionError, admit_composite_inputs
+from .v99_composite_admission import CompositeAdmissionError, admit_composite_inputs, admit_v99_market_axes
 from .v99_r4 import V99R4ControlSpec, _sparse_side_shock
 from .v99_r5 import asymmetric_v99_targets_r5
 
@@ -40,6 +40,7 @@ def persistent_engine_result(
     cost_per_side: float,
 ) -> BacktestResult:
     """R10 persistent alpha sleeve with immediate side-aware protection."""
+    admit_v99_market_axes(data)
     proxy = screen(data, parent_targets, execution["base_cost_per_side"]).equity
     r5_targets, diagnostics = asymmetric_v99_targets_r5(
         data, parent_targets, proxy, spec, control

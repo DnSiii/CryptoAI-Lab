@@ -60,3 +60,29 @@ def admit_composite_inputs(parent, satellite, target, rebalance_hours, transfer_
     # path; importing any ruin is deliberately blocked until a separately
     # reviewed insolvency policy exists. Do not revive a ruined sleeve or
     # infer valid results from a Python ffill.
+
+
+def admit_v99_market_axes(data):
+    """Reject mismatched labels before the positional V99 sleeve replay.
+
+    Canonical loading is expected to align every panel, but the replay accepts
+    FuturesData from other callers too. Membership masks may contain NaNs;
+    this guard concerns axis identity only, not data-source validity.
+    """
+    close = data.close
+    if not isinstance(close, pd.DataFrame):
+        raise CompositeAdmissionError("V99 close panel must be a DataFrame")
+    idx, cols = close.index, close.columns
+    if (not isinstance(idx, pd.DatetimeIndex) or len(idx) < 1 or idx.tz is None
+            or idx.hasnans or not idx.is_unique or not idx.is_monotonic_increasing):
+        raise CompositeAdmissionError("V99 market timestamps must be unique ascending timezone-aware hours")
+    if len(idx) > 1 and not (idx[1:] - idx[:-1] == pd.Timedelta(hours=1)).all():
+        raise CompositeAdmissionError("V99 market hourly continuity incomplete")
+    if not cols.is_unique or not len(cols) or tuple(cols) != tuple(data.symbols):
+        raise CompositeAdmissionError("V99 close columns do not match ordered symbols")
+    panels = [("open", data.frames.get("open")), ("high", data.frames.get("high")),
+              ("low", data.frames.get("low")), ("funding", data.funding)]
+    for label, panel in panels:
+        if (not isinstance(panel, pd.DataFrame) or not panel.index.equals(idx)
+                or not panel.columns.equals(cols)):
+            raise CompositeAdmissionError(f"V99 {label} axes do not match close panel")
